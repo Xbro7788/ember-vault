@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#080c16" />
+  <title>余烬回廊 · Ember Vault</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main id="app">
+    <canvas id="game" aria-label="余烬回廊游戏画面"></canvas>
+    <div class="vignette"></div>
+
+    <section id="menu" class="screen menu-screen active">
+      <div class="menu-ambient" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <div class="menu-topline"><span>等距地牢冒险</span></div>
+      <div class="menu-content">
+        <div class="eyebrow"><i></i> 苔潮水闸 <i></i></div>
+        <h1>余烬<span>回廊</span></h1>
+        <p class="english-title">EMBER VAULT</p>
+        <p class="menu-desc">穿过沉没的水闸，点亮两座战斗封印。<br />沿途可以绕去储藏间补给。</p>
+        <button id="startBtn" class="primary-btn"><span>进入水闸</span><b>↗</b></button>
+        <div class="menu-controls">
+          <div><kbd>WASD</kbd><span>移动</span></div>
+          <div><kbd>鼠标</kbd><span>瞄准</span></div>
+          <div><kbd>SPACE</kbd><span>冲刺</span></div>
+          <div><kbd>M</kbd><span>地图</span></div>
+        </div>
+        <p class="touch-hint">手机使用左侧摇杆移动，右侧按钮射击与冲刺</p>
+      </div>
+      <div class="menu-footer"><button id="soundBtnMenu" class="icon-btn" aria-label="切换音效">♪</button></div>
+    </section>
+
+    <section id="mobileGuide" class="screen modal-screen guide-screen hidden">
+      <div class="modal-card guide-card">
+        <div class="modal-kicker">TOUCH CONTROLS</div>
+        <h2>这样玩</h2>
+        <p>自动瞄准已增强，专注走位就可以。</p>
+        <div class="guide-steps">
+          <div><span class="guide-visual joystick-visual"><i></i></span><b>左侧摇杆</b><small>自由移动</small></div>
+          <div><span class="guide-visual fire-visual">◎</span><b>右侧射击</b><small>可长按连射</small></div>
+          <div><span class="guide-visual dash-visual">»</span><b>冲刺按钮</b><small>无敌穿过弹幕</small></div>
+        </div>
+        <div class="guide-tip">横穿栈桥，点亮两座战斗封印后开启首领庭院。点击「地图」查看封印、首领和补给的位置。</div>
+        <button id="guideStartBtn" class="primary-btn"><span>开始战斗</span><b>→</b></button>
+      </div>
+    </section>
+
+    <section id="hud" class="hud hidden">
+      <div class="hud-left">
+        <div class="player-badge">EV</div>
+        <div class="vitals">
+          <div class="health-row"><div id="healthFill" class="health-fill"></div><span id="healthText">100 / 100</span></div>
+          <div class="xp-row"><div id="xpFill" class="xp-fill"></div><span id="levelText">LV. 1</span></div>
+        </div>
+      </div>
+      <div class="floor-status">
+        <div class="floor-label">第 <b id="floorText">1</b> 层</div>
+        <div id="biomeText" class="biome-text">苔潮水闸</div>
+        <div class="wave-dots" id="waveDots"><i></i><i></i></div>
+        <div id="waveText" class="wave-text">点亮战斗封印 · 0/2</div>
+      </div>
+      <div class="hud-right">
+        <div class="stat-chip"><span class="shard-icon">◆</span><b id="shardText">0</b></div>
+        <div class="stat-chip"><span>☠</span><b id="killText">0</b></div>
+        <button id="pauseBtn" class="icon-btn" aria-label="暂停">Ⅱ</button>
+      </div>
+      <aside class="map-tools" aria-label="关卡导航">
+        <section id="mapPanel" class="map-panel">
+          <canvas id="minimap" width="164" height="120" aria-label="当前关卡平面图"></canvas>
+          <div class="map-legend">
+            <span><i class="map-seal"></i>封印</span><span><i class="map-boss"></i>首领</span><span><i class="map-cache"></i>补给</span>
+          </div>
+        </section>
+        <button id="mapButton" class="map-button" aria-controls="mapPanel" aria-expanded="true">地图 <kbd>M</kbd></button>
+      </aside>
+      <div class="skill-bar">
+        <div id="dashSkill" class="skill"><kbd>SPACE</kbd><span>冲刺</span><i></i></div>
+        <button id="autoFireBtn" class="auto-fire active" aria-label="切换自动射击"><span></span>自动射击</button>
+      </div>
+      <div id="mobileControls" class="mobile-controls">
+        <div id="joystick" class="joystick"><div id="joystickKnob" class="joystick-knob"></div></div>
+        <div class="action-cluster">
+          <button id="dashBtn" class="touch-action dash-action" aria-label="冲刺">»</button>
+          <button id="fireBtn" class="touch-action fire-action" aria-label="射击"><span>◎</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="upgradeScreen" class="screen modal-screen hidden">
+      <div class="modal-card upgrade-card">
+        <div class="modal-kicker">LEVEL UP</div>
+        <h2>余烬共鸣</h2>
+        <p>选择一项强化，让火焰更接近你的意志。</p>
+        <div id="upgradeChoices" class="upgrade-choices"></div>
+        <div class="key-hint">按 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 快速选择</div>
+      </div>
+    </section>
+
+    <section id="floorScreen" class="screen modal-screen hidden">
+      <div class="modal-card floor-card">
+        <div class="modal-kicker">FLOOR CLEARED</div>
+        <h2>回廊已净化</h2>
+        <div class="floor-reward"><span>✦</span><div><b>火焰恢复</b><small>生命恢复 30%，余烬 +25</small></div></div>
+        <button id="nextFloorBtn" class="primary-btn"><span>继续深入</span><b>↓</b></button>
+        <p class="key-hint">下一层有新的路线和战斗封印。</p>
+      </div>
+    </section>
+
+    <section id="pauseScreen" class="screen modal-screen hidden">
+      <div class="modal-card pause-card">
+        <div class="modal-kicker">PAUSED</div>
+        <h2>火焰暂息</h2>
+        <button id="resumeBtn" class="primary-btn"><span>继续战斗</span><b>→</b></button>
+        <button id="restartBtn" class="text-btn">重新开始</button>
+      </div>
+    </section>
+
+    <section id="gameOverScreen" class="screen modal-screen hidden">
+      <div class="modal-card over-card">
+        <div class="modal-kicker">THE EMBER FADES</div>
+        <h2>火焰熄灭</h2>
+        <p>但回廊会记住你的名字。</p>
+        <div class="run-stats">
+          <div><b id="finalFloor">1</b><span>抵达层数</span></div>
+          <div><b id="finalKills">0</b><span>击败敌人</span></div>
+          <div><b id="finalTime">00:00</b><span>生存时间</span></div>
+        </div>
+        <button id="retryBtn" class="primary-btn"><span>再次点燃</span><b>↗</b></button>
+      </div>
+    </section>
+
+    <div id="toast" class="toast"></div>
+    <div id="regionBanner" class="region-banner"><small>REGION 01</small><strong>苔潮水闸</strong><span>MOSSWATER LOCKS</span></div>
+    <div id="damageFlash" class="damage-flash"></div>
+  </main>
+  <script src="map.js"></script>
+  <script src="map-art.js"></script>
+  <script src="actors.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
