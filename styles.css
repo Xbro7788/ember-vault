@@ -218,7 +218,7 @@ h1 span { display: block; color: var(--ember); margin-left: .55em; text-shadow: 
 .damage-flash { position: absolute; inset: 0; z-index: 9; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 35%, rgba(220,45,45,.55)); transition: opacity .12s; }
 .damage-flash.show { opacity: 1; }
 
-@media (max-width: 760px), (pointer: coarse) {
+@media (max-width: 760px), (any-pointer: coarse) {
   .menu-screen { justify-content: center; background: linear-gradient(180deg, rgba(5,8,15,.86), rgba(5,8,15,.65) 55%, rgba(5,8,15,.92)); }
   .menu-content { margin: 0 auto; text-align: center; }
   .eyebrow { justify-content: center; font-size: 10px; letter-spacing: 3px; }
@@ -335,10 +335,125 @@ h1 span { display: block; color: var(--ember); margin-left: .55em; text-shadow: 
 .map-button kbd { height: 17px; min-width: 17px; padding: 0 3px; }
 .menu-footer { justify-content: flex-end; }
 
-@media (max-width: 760px), (pointer: coarse) {
+@media (max-width: 760px), (any-pointer: coarse) {
   .map-tools { top: max(53px, calc(env(safe-area-inset-top) + 38px)); bottom: auto; right: max(15px, env(safe-area-inset-right)); }
   .map-button { order: -1; min-height: 38px; min-width: 48px; justify-content: center; padding: 4px 8px; }
   .map-button kbd { display: none; }
   #minimap { width: 123px; height: 90px; }
   .map-legend { gap: 7px; }
+}
+
+.rotate-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  background: radial-gradient(ellipse at 50% 32%, #253733, #080c16 68%);
+  text-align: center;
+}
+.rotate-screen[hidden] { display: none; }
+.rotate-symbol {
+  display: grid;
+  width: 88px;
+  height: 88px;
+  place-items: center;
+  border: 1px solid #ffbd765e;
+  border-radius: 50%;
+  background: #141e22;
+  color: var(--ember-bright);
+}
+.rotate-symbol span {
+  grid-area: 1 / 1;
+  width: 40px;
+  height: 23px;
+  border: 2px solid currentColor;
+  border-radius: 5px;
+  transform: rotate(-30deg);
+}
+.rotate-symbol b {
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: end;
+  margin: 12px 10px 0 0;
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1;
+}
+.rotate-screen h2 { margin: 22px 0 8px; font-size: 24px; letter-spacing: 2px; }
+.rotate-screen p { margin: 0; color: #c0c7c9; font-size: 14px; }
+
+@media (orientation: landscape) and (max-height: 560px) and (any-pointer: coarse),
+       (orientation: landscape) and (max-height: 560px) and (max-width: 760px) {
+  #app {
+    --edge-left: calc(env(safe-area-inset-left) + 12px);
+    --edge-right: calc(env(safe-area-inset-right) + 12px);
+    --edge-top: calc(env(safe-area-inset-top) + 8px);
+    --edge-bottom: calc(env(safe-area-inset-bottom) + 10px);
+  }
+  .menu-screen {
+    padding: var(--edge-top) var(--edge-right) var(--edge-bottom) var(--edge-left);
+    background: linear-gradient(90deg, #080c16f2, #080c16ba 46%, #080c163d 82%);
+  }
+  .menu-content { width: min(330px, 62%); margin: auto 0 auto 12px; padding: 0; text-align: left; }
+  .eyebrow { justify-content: flex-start; margin-bottom: 10px; }
+  .eyebrow i { width: 18px; }
+  .menu-content h1 { font-size: clamp(36px, 13dvh, 64px); letter-spacing: 3px; white-space: nowrap; }
+  .menu-content h1 span { display: inline; margin-left: .09em; }
+  .english-title { margin-top: 9px; font-size: 9px; letter-spacing: 5px; }
+  .menu-desc { margin: 12px 0; font-size: 12px; }
+  .touch-hint { margin: 8px 0 0; max-width: none; color: #b4bcc9; }
+  .menu-content .primary-btn { width: min(208px, 100%); margin: 0; }
+  .menu-footer { position: absolute; right: var(--edge-right); bottom: var(--edge-bottom); }
+
+  .hud-left { top: var(--edge-top); left: var(--edge-left); }
+  .hud-right { top: var(--edge-top); right: var(--edge-right); }
+  .hud-right .icon-btn { width: 42px; height: 42px; font-size: 14px; }
+  .floor-status { top: var(--edge-top); }
+  .map-tools { top: calc(var(--edge-top) + 46px); right: var(--edge-right); gap: 5px; }
+  .map-button { min-height: 36px; min-width: 48px; }
+  .map-panel { padding: 3px 6px 5px; }
+  #minimap { width: clamp(92px, 29dvh, 126px); height: auto; }
+  .map-legend { font-size: 9px; }
+  .skill-bar { bottom: var(--edge-bottom); }
+  .joystick {
+    bottom: var(--edge-bottom);
+    left: var(--edge-left);
+    width: clamp(74px, 26dvh, 108px);
+    height: clamp(74px, 26dvh, 108px);
+  }
+  .joystick-knob { width: 42%; height: 42%; margin: -21%; }
+  .action-cluster { bottom: var(--edge-bottom); right: var(--edge-right); gap: 12px; }
+  .fire-action { width: clamp(58px, 20dvh, 82px); height: clamp(58px, 20dvh, 82px); }
+  .dash-action { width: clamp(46px, 14dvh, 58px); height: clamp(46px, 14dvh, 58px); margin-bottom: 4px; }
+  .toast { top: auto; bottom: calc(var(--edge-bottom) + 38px); width: max-content; max-width: 55%; padding: 7px 10px; text-align: center; letter-spacing: .5px; }
+
+  .modal-screen {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    padding: var(--edge-top) var(--edge-right) var(--edge-bottom) var(--edge-left);
+  }
+  .modal-card { max-height: 100%; overflow: auto; touch-action: pan-y; overscroll-behavior: contain; padding: 12px 20px; }
+  .modal-card h2 { margin: 7px 0 5px; font-size: clamp(24px, 7.5dvh, 32px); }
+  .modal-card > p { margin-bottom: 7px; }
+  .primary-btn { height: 44px; }
+  .guide-steps { margin: 9px 0; }
+  .guide-steps > div { min-height: 0; padding: 6px; }
+  .guide-steps b, .guide-steps small { margin-top: 4px; }
+  .guide-visual { width: 39px; height: 39px; margin-bottom: 0; font-size: 22px; }
+  .joystick-visual i { width: 16px; height: 16px; }
+  .guide-tip { margin-bottom: 9px; }
+  .upgrade-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 4px; }
+  .upgrade-choice { display: flex; height: auto; min-height: 0; padding: 8px; gap: 3px; }
+  .upgrade-choice:hover { transform: none; }
+  .card-art { width: 100%; height: 58px; }
+  .card-copy p { font-size: 10px; }
+  .upgrade-card > .key-hint { display: none; }
+  .floor-reward { margin-top: 10px; padding: 9px 12px; }
+  .floor-card .primary-btn { margin: 12px auto 8px; }
+  .pause-card .primary-btn { margin: 12px auto 7px; }
+  .run-stats { margin: 10px 0 12px; }
+  .run-stats div { padding: 9px 5px; }
 }

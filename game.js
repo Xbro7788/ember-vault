@@ -10,10 +10,12 @@
   const LIMIT = 46;
   const { chapters } = window.VaultMap;
   const art = window.VaultArt;
-  const coarse = matchMedia('(pointer: coarse)').matches;
-  const touchLike = () => coarse || navigator.maxTouchPoints > 0 || window.innerWidth < 760;
+  const touchPointer = matchMedia('(any-pointer: coarse)');
+  const portrait = matchMedia('(orientation: portrait)');
+  const touchLike = () => touchPointer.matches || navigator.maxTouchPoints > 0 || W <= 760;
 
   const ui = {
+    app: $('app'), rotate: $('rotateScreen'),
     menu: $('menu'), hud: $('hud'), upgrade: $('upgradeScreen'), floor: $('floorScreen'),
     pause: $('pauseScreen'), over: $('gameOverScreen'), guide: $('mobileGuide'), choices: $('upgradeChoices'),
     healthFill: $('healthFill'), healthText: $('healthText'), xpFill: $('xpFill'), levelText: $('levelText'),
@@ -136,11 +138,13 @@
   let camY = 0;
   let dashRequested = false;
   let mobileGuideSeen = false;
+  let rotationBlocked = false;
 
   const keys = new Set();
   const mouse = { x: W / 2, y: H / 2, down: false, active: false };
   const touch = { x: 0, y: 0, fire: false };
   let joystickPointer = null;
+  let firePointer = null;
 
   let player = createPlayer();
   let enemies = [];
@@ -178,19 +182,54 @@
   }
 
   function resize() {
-    W = Math.round(window.innerWidth);
-    H = Math.round(window.innerHeight);
-    canvas.width = W;
-    canvas.height = H;
-    canvas.style.width = `${W}px`;
-    canvas.style.height = `${H}px`;
-    ctx.imageSmoothingEnabled = false;
-    updateZoom();
+    const bounds = ui.app.getBoundingClientRect();
+    W = Math.max(1, Math.round(bounds.width));
+    H = Math.max(1, Math.round(bounds.height));
+    if (canvas.width !== W || canvas.height !== H) {
+      canvas.width = W;
+      canvas.height = H;
+      ctx.imageSmoothingEnabled = false;
+    }
+    if (touchLike() && W > H) zoom = clamp(Math.min(W / 760, H / 390), 0.76, 1.35);
+    else zoom = clamp(Math.min(W / 760, H / 430), 1.25, 1.9);
+    syncOrientation();
   }
 
-  function updateZoom() {
-    if (W < 600) zoom = H > W ? 1.02 : 0.94;
-    else zoom = clamp(Math.min(W / 760, H / 430), 1.25, 1.9);
+  function resetClock() {
+    lastTime = performance.now();
+    lastFrameTime = lastTime;
+    accumulator = 0;
+  }
+
+  function resetInputs() {
+    keys.clear();
+    mouse.down = false;
+    touch.x = 0;
+    touch.y = 0;
+    touch.fire = false;
+    dashRequested = false;
+    if (joystickPointer !== null && ui.joystick.hasPointerCapture(joystickPointer)) {
+      ui.joystick.releasePointerCapture(joystickPointer);
+    }
+    if (firePointer !== null && ui.fireBtn.hasPointerCapture(firePointer)) {
+      ui.fireBtn.releasePointerCapture(firePointer);
+    }
+    joystickPointer = null;
+    firePointer = null;
+    ui.joystickKnob.style.transform = '';
+    ui.fireBtn.classList.remove('pressed');
+    ui.dashBtn.classList.remove('pressed');
+  }
+
+  function syncOrientation() {
+    const blocked = touchLike() && portrait.matches;
+    if (rotationBlocked === blocked) return;
+    rotationBlocked = blocked;
+    ui.rotate.hidden = !blocked;
+    ui.app.inert = blocked;
+    resetInputs();
+    mouse.active = false;
+    resetClock();
   }
 
   function showScreen(name) {
@@ -229,16 +268,10 @@
   }
 
   function startGame() {
+    if (rotationBlocked) return;
     sound.init();
-    accumulator = 0;
-    lastTime = performance.now();
-    lastFrameTime = lastTime;
-    keys.clear();
-    mouse.down = false;
-    touch.x = 0;
-    touch.y = 0;
-    touch.fire = false;
-    dashRequested = false;
+    resetClock();
+    resetInputs();
     player = createPlayer();
     floor = 1;
     runTime = 0;
@@ -1570,8 +1603,7 @@
   function pauseGame() {
     if (state !== 'playing') return;
     state = 'paused';
-    mouse.down = false;
-    touch.fire = false;
+    resetInputs();
     showScreen('pauseScreen');
   }
 
@@ -1681,7 +1713,7 @@
 
     drawAmbient();
     drawScreenFog();
-    if (state === 'playing' && !coarse && mouse.active) drawCrosshair();
+    if (state === 'playing' && !touchPointer.matches && mouse.active) drawCrosshair();
     if (enemies.some((e) => e.type === 'boss')) drawBossBar();
     if (!ui.mapPanel.hidden && worldTime >= nextMapFrame) {
       art.minimap(ui.minimap, layout, player, currentRoom, exitPortal);
@@ -2076,7 +2108,8 @@
     const data = currentBoss();
     const width = Math.min(440, W - 50);
     const x = (W - width) / 2;
-    const y = H < 500 ? 74 : 100;
+    const hudTop = ui.floorText.closest('.floor-status').offsetTop;
+    const y = H < 500 ? Math.max(74, hudTop + 64) : 100;
     ctx.fillStyle = 'rgba(5,8,15,.88)'; ctx.fillRect(x - 3, y - 3, width + 6, 14);
     ctx.fillStyle = '#241b2b'; ctx.fillRect(x, y, width, 8);
     ctx.fillStyle = data.color; ctx.fillRect(x, y, width * clamp(boss.hp / boss.maxHp, 0, 1), 8);
@@ -2087,7 +2120,7 @@
 
   function loop(now) {
     requestAnimationFrame(loop);
-    if (now - lastFrameTime < FRAME_MS - 0.5) return;
+    if (rotationBlocked || now - lastFrameTime < FRAME_MS - 0.5) return;
     lastFrameTime = now;
     const frameDt = clamp((now - lastTime) / 1000, 0, 0.1);
     lastTime = now;
@@ -2104,12 +2137,11 @@
 
   function bindEvents() {
     window.addEventListener('resize', resize);
-    document.addEventListener('visibilitychange', () => {
-      lastTime = performance.now();
-      lastFrameTime = lastTime;
-      accumulator = 0;
-    });
+    portrait.addEventListener('change', resize);
+    touchPointer.addEventListener('change', resize);
+    document.addEventListener('visibilitychange', resetClock);
     window.addEventListener('keydown', (e) => {
+      if (rotationBlocked) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
       keys.add(e.code);
       if (e.repeat) return;
@@ -2130,10 +2162,8 @@
       if (e.code === 'KeyJ') mouse.down = false;
     });
     window.addEventListener('blur', () => {
-      keys.clear();
-      mouse.down = false;
-      touch.fire = false;
-      if (state === 'playing') pauseGame();
+      if (state === 'playing' && !rotationBlocked) pauseGame();
+      else resetInputs();
     });
 
     canvas.addEventListener('pointermove', (e) => {
@@ -2188,6 +2218,7 @@
     $('soundBtnMenu').addEventListener('click', toggleSound);
 
     ui.joystick.addEventListener('pointerdown', (e) => {
+      if (state !== 'playing' || rotationBlocked || joystickPointer !== null) return;
       e.preventDefault();
       joystickPointer = e.pointerId;
       ui.joystick.setPointerCapture(e.pointerId);
@@ -2205,17 +2236,27 @@
     };
     ui.joystick.addEventListener('pointerup', endJoystick);
     ui.joystick.addEventListener('pointercancel', endJoystick);
+    ui.joystick.addEventListener('lostpointercapture', endJoystick);
 
     ui.fireBtn.addEventListener('pointerdown', (e) => {
+      if (state !== 'playing' || rotationBlocked || firePointer !== null) return;
       e.preventDefault();
+      firePointer = e.pointerId;
       ui.fireBtn.setPointerCapture(e.pointerId);
       touch.fire = true;
       ui.fireBtn.classList.add('pressed');
     });
-    const endFire = () => { touch.fire = false; ui.fireBtn.classList.remove('pressed'); };
+    const endFire = (e) => {
+      if (e.pointerId !== firePointer) return;
+      firePointer = null;
+      touch.fire = false;
+      ui.fireBtn.classList.remove('pressed');
+    };
     ui.fireBtn.addEventListener('pointerup', endFire);
     ui.fireBtn.addEventListener('pointercancel', endFire);
+    ui.fireBtn.addEventListener('lostpointercapture', endFire);
     ui.dashBtn.addEventListener('pointerdown', (e) => {
+      if (state !== 'playing' || rotationBlocked) return;
       e.preventDefault();
       dashRequested = true;
       ui.dashBtn.classList.add('pressed');
