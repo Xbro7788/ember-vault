@@ -21,7 +21,7 @@
         <div class="eyebrow"><i></i> 苔潮水闸 <i></i></div>
         <h1>余烬<span>回廊</span></h1>
         <p class="english-title">EMBER VAULT</p>
-        <p class="menu-desc">穿过沉没的水闸，点亮两座战斗封印。<br />沿途可以绕去储藏间补给。</p>
+        <p class="menu-desc">穿过沉没的水闸，点亮两座战斗封印。<br />探索支路，寻找补给、武器和试炼。</p>
         <button id="startBtn" class="primary-btn"><span>进入水闸</span><b>↗</b></button>
         <div class="menu-controls">
           <div><kbd>WASD</kbd><span>移动</span></div>
@@ -31,7 +31,11 @@
         </div>
         <p class="touch-hint">手机使用左侧摇杆移动，右侧按钮射击与冲刺</p>
       </div>
-      <div class="menu-footer"><button id="soundBtnMenu" class="icon-btn" aria-label="切换音效">♪</button></div>
+      <div class="menu-footer">
+        <a id="apkDownload" class="apk-download" href="release/ember-vault-1.0.1.apk" download>下载 Android APK</a>
+        <button id="updateBtn" class="auto-fire weapon" hidden>检查更新</button>
+        <button id="soundBtnMenu" class="icon-btn" aria-label="切换音效">♪</button>
+      </div>
     </section>
 
     <section id="mobileGuide" class="screen modal-screen guide-screen hidden">
@@ -44,7 +48,7 @@
           <div><span class="guide-visual fire-visual">◎</span><b>右侧射击</b><small>可长按连射</small></div>
           <div><span class="guide-visual dash-visual">»</span><b>冲刺按钮</b><small>无敌穿过弹幕</small></div>
         </div>
-        <div class="guide-tip">横穿栈桥，点亮两座战斗封印后开启首领庭院。点击「地图」查看封印、首领和补给的位置。</div>
+        <div class="guide-tip">横穿栈桥，点亮两座战斗封印后开启首领庭院。点击「地图」查看封印、首领和特殊房间的位置。</div>
         <button id="guideStartBtn" class="primary-btn"><span>开始战斗</span><b>→</b></button>
       </div>
     </section>
@@ -60,7 +64,7 @@
       <div class="floor-status">
         <div class="floor-label">第 <b id="floorText">1</b> 层</div>
         <div id="biomeText" class="biome-text">苔潮水闸</div>
-        <div class="wave-dots" id="waveDots"><i></i><i></i></div>
+        <div class="wave-dots" id="waveDots"><i></i><i></i><i hidden></i></div>
         <div id="waveText" class="wave-text">点亮战斗封印 · 0/2</div>
       </div>
       <div class="hud-right">
@@ -79,6 +83,7 @@
       </aside>
       <div class="skill-bar">
         <div id="dashSkill" class="skill"><kbd>SPACE</kbd><span>冲刺</span><i></i></div>
+        <button id="weaponBtn" class="auto-fire weapon" aria-label="切换武器（Q）" disabled>铜芯步枪</button>
         <button id="autoFireBtn" class="auto-fire active" aria-label="切换自动射击"><span></span>自动射击</button>
       </div>
       <div id="mobileControls" class="mobile-controls">
@@ -145,6 +150,6 @@
   <script src="map.js"></script>
   <script src="map-art.js"></script>
   <script src="actors.js"></script>
-  <script src="game.js?v=landscape"></script>
+  <script src="game.js"></script>
 </body>
 </html>

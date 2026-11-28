@@ -178,8 +178,7 @@
       }
       if (room) {
         const ax = Math.abs(x - room.cx), ay = Math.abs(y - room.cy);
-        const frame = Math.max(ax, ay);
-        if (frame === Math.floor(room.half) - 1) {
+        if (ax === Math.floor(room.rx) - 1 || ay === Math.floor(room.ry) - 1) {
           surface(ctx, x - 0.42, y - 0.42, 0.84, 0.84, z, room.type === 'boss' ? stone[3] : ground[0]);
           if ((ax + ay) % 2 === 0) surface(ctx, x - 0.11, y - 0.11, 0.22, 0.22, z, metal[1]);
         }
@@ -275,7 +274,7 @@
         block(ctx, x - 0.045, y - 0.045, 0.09, 0.09, 0, 24, [color, '#f5b568', '#a4765d']);
       }
     }
-    const detail = door.room.cleared ? '已点亮' : door.room.type === 'boss' ? (seals < 2 ? `封印 ${seals}/2` : blocked ? '战斗中' : '入口已开放') : (blocked ? '战斗中' : door.room.id === 0 ? '第一封印' : '第二封印');
+    const detail = door.room.cleared ? (door.room.type === 'seal' ? '已点亮' : '已完成') : door.room.type === 'boss' ? (seals < 2 ? `封印 ${seals}/2` : blocked ? '战斗中' : '入口已开放') : (blocked ? '战斗中' : door.room.type === 'special' ? '可选挑战' : door.room.id === 0 ? '第一封印' : '第二封印');
     label(ctx, px, py - 42, door.room.name, detail, color);
   }
 
@@ -298,8 +297,29 @@
     block(ctx, x - 0.40, y - 0.30 + (open ? -0.3 : 0), 0.8, open ? 0.24 : 0.6, 14, 5, [chapter.metal[1], chapter.metal[0], chapter.wood[0]]);
     if (!open) {
       block(ctx, x + 0.31, y - 0.08, 0.105, 0.17, 7, 6, ['#fff4b6', chapter.metal[1], chapter.metal[0]]);
-      label(ctx, px, py - 39, '储藏间补给', '', chapter.metal[1]);
+      label(ctx, px, py - 39, item.name, '靠近开启', item.color);
     }
+  }
+
+  function special(ctx, item, chapter, time) {
+    if (item.type === 'chest') {
+      chest(ctx, item, chapter);
+      return;
+    }
+    const { x, y, color, open, name, type } = item;
+    const [px, py] = xy(x, y);
+    if (type === 'ambush') {
+      surface(ctx, x - 0.65, y - 0.65, 1.3, 1.3, 0, open ? '#497b6390' : color + '60');
+      return;
+    }
+    block(ctx, x - 0.52, y - 0.48, 1.04, 0.96, 0, 8, [chapter.stone[1], chapter.stone[3], chapter.stone[4]]);
+    if (open) return;
+    if (type === 'shrine') crystal(ctx, x, y, 9, 21 + Math.sin(time * 3) * 1.8, chapter);
+    else {
+      poly(ctx, [[px - 20, py - 13], [px - 7, py - 26], [px + 18, py - 24], [px + 16, py - 18], [px - 8, py - 19]], color, '#243644');
+      poly(ctx, [[px - 10, py - 19], [px - 4, py - 18], [px - 8, py - 8], [px - 13, py - 9]], chapter.wood[1]);
+    }
+    label(ctx, px, py - 43, name, type === 'shrine' ? '靠近恢复' : '靠近拾取', color);
   }
 
   function exit(ctx, point, chapter, time) {
@@ -319,17 +339,33 @@
     label(ctx, px, py - 54, '下层入口', '靠近或点击', chapter.accent);
   }
 
+  function routeEvent(ctx, event, time) {
+    const [x, y] = xy(event.x, event.y);
+    const lift = 8 + Math.sin(time * 4) * 2.5;
+    const color = event.type === 'spark' ? '#a9efce' : '#ecaa73';
+    poly(ctx, [[x, y - lift - 6], [x + 5, y - lift], [x, y - lift + 6], [x - 5, y - lift]], color, '#213037');
+    surface(ctx, event.x - 0.26, event.y - 0.26, 0.52, 0.52, 0.2, color + '55');
+  }
+
   function hazards(ctx, items) {
     for (const item of items) {
       const [x, y] = xy(item.x, item.y);
-      const color = item.type === 'spore' ? '#80e1a0' : item.type === 'void' ? '#c09af5' : item.type === 'iceSpike' ? '#a1e7ff' : '#ffab66';
+      const strike = item.type === 'strike';
+      const progress = strike ? 1 - item.remaining / item.max : 0;
+      const color = item.color || (item.type === 'spore' ? '#80e1a0' : item.type === 'void' ? '#c09af5' : item.type === 'iceSpike' ? '#a1e7ff' : '#ffab66');
       ctx.beginPath();
       ctx.ellipse(x, y, TX * item.r, TY * item.r, 0, 0, Math.PI * 2);
       ctx.fillStyle = color + (item.active ? '75' : item.warning ? '44' : '25');
       ctx.fill();
-      ctx.strokeStyle = color + (item.active || item.warning ? 'bb' : '55');
+      ctx.strokeStyle = color + (strike || item.active || item.warning ? 'ee' : '55');
       ctx.lineWidth = item.active ? 2 : 1;
       ctx.stroke();
+      if (strike && progress > 0) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, TX * item.r * progress, TY * item.r * progress, 0, 0, Math.PI * 2);
+        ctx.fillStyle = color + '70';
+        ctx.fill();
+      }
     }
   }
 
@@ -348,12 +384,12 @@
       const px = originX + x * scale, py = originY + y * scale;
       poly(ctx, [[px, py - radius], [px + radius, py], [px, py + radius], [px - radius, py]], color, '#0e1e24');
     }
-    for (const room of map.rooms) marker(room.cx, room.cy, 5, room.cleared ? '#a5e9ae' : room.type === 'boss' ? '#df97b2' : '#f8c77e');
-    if (!map.cache.open) marker(map.cache.x, map.cache.y, 4, '#9cd6ee');
+    for (const room of map.rooms) if (room.type !== 'special') marker(room.cx, room.cy, 5, room.cleared ? '#a5e9ae' : room.type === 'boss' ? '#df97b2' : '#f8c77e');
+    if (!map.cache.open) marker(map.cache.x, map.cache.y, 4, map.cache.color);
     if (exitPoint) marker(exitPoint.x, exitPoint.y, 5, '#a5e9ae');
     marker(player.x, player.y, 4, '#fffdec');
   }
 
-  window.VaultArt = { bake, water, prop, gate, signal, chest, exit, hazards, minimap };
+  window.VaultArt = { bake, water, prop, gate, signal, special, routeEvent, exit, hazards, minimap };
 })();
 

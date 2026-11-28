@@ -117,7 +117,14 @@
   let state = 'menu';
   let floor = 1;
   let wave = 0;
-  const TOTAL_WAVES = 2;
+  let announcedLayout;
+  let bannerTimer;
+  const WEAPONS = [
+    { name: '铜芯步枪', count: 1, rate: 1, damage: 1, speed: 1, spread: 0.12, length: 0.78, color: '#ffc269' },
+    { name: '裂火霰铳', count: 4, rate: 1.95, damage: 0.52, speed: 0.82, spread: 0.18, length: 0.63, color: '#ff9973' },
+    { name: '弧光长铳', count: 1, rate: 1.68, damage: 2.05, speed: 1.32, spread: 0.09, length: 0.97, color: '#8decff' }
+  ];
+  const equipped = () => WEAPONS[player.weapon];
   let runTime = 0;
   let worldTime = 0;
   let lastTime = performance.now();
@@ -177,7 +184,7 @@
       fireCd: 0, dashCd: 0, dashTime: 0, dashX: 1, dashY: 0,
       invuln: 0, hitFlash: 0, fireFlash: 0, moving: false, face: 1, inSpore: false,
       recoil: 0, ghostCd: 0, ghosts: [], stepPhase: 0, dustCd: 0,
-      upgrades: {}
+      weapon: 0, arsenal: [0], aim: 0, upgrades: {}
     };
   }
 
@@ -233,6 +240,7 @@
   }
 
   function showScreen(name) {
+    if (name !== 'playing') hideRegionBanner();
     [ui.menu, ui.upgrade, ui.floor, ui.pause, ui.over, ui.guide].forEach((el) => el.classList.add('hidden'));
     ui.hud.classList.toggle('hidden', name === 'menu' || name === 'over');
     const screens = { upgradeScreen: ui.upgrade, floorScreen: ui.floor, pauseScreen: ui.pause, gameOverScreen: ui.over, mobileGuide: ui.guide };
@@ -256,13 +264,18 @@
     ui.shardText.textContent = player.shards;
     ui.killText.textContent = player.kills;
     ui.waveText.textContent = exitPortal ? '前往下层入口' : bossDefeated ? '下层入口正在开启' : currentRoom
-      ? currentRoom.type === 'boss' ? currentRoom.name : `${currentRoom.name} · 第 ${Math.max(1, wave)}/${TOTAL_WAVES} 波`
-      : seals === 2 ? `前往${layout.rooms[2].name}` : `点亮战斗封印 · ${seals}/2`;
+      ? currentRoom.type === 'boss' ? currentRoom.name : `${currentRoom.name} · 第 ${Math.max(1, wave)}/${currentRoom.waveCount} 波`
+      : seals === 2 ? `前往${layout.bossGate.room.name}` : `点亮战斗封印 · ${seals}/2`;
     ui.waveDots.forEach((dot, i) => {
-      const fightingSeals = currentRoom?.type === 'seal';
-      dot.classList.toggle('active', fightingSeals && i === Math.max(0, wave - 1));
-      dot.classList.toggle('done', fightingSeals ? i < wave - 1 : i < seals);
+      const fighting = currentRoom && currentRoom.type !== 'boss';
+      dot.hidden = i >= (fighting ? currentRoom.waveCount : 2);
+      dot.classList.toggle('active', Boolean(fighting && i === Math.max(0, wave - 1)));
+      dot.classList.toggle('done', fighting ? i < wave - 1 : i < seals);
     });
+    const weaponButton = $('weaponBtn');
+    weaponButton.textContent = equipped().name;
+    weaponButton.disabled = player.arsenal.length < 2;
+
     const cd = clamp(player.dashCd / Math.max(0.1, 2.2 * (1 - (player.upgrades.dash || 0) * 0.16)), 0, 1);
     ui.dashSkill.querySelector('i').style.transform = `scaleX(${1 - cd})`;
   }
@@ -290,16 +303,24 @@
     mobileGuideSeen = true;
     state = 'playing';
     showScreen('playing');
+    showRegionBanner();
     toast('左侧移动 · 右侧射击与冲刺');
   }
 
+  function hideRegionBanner() {
+    clearTimeout(bannerTimer);
+    ui.regionBanner.classList.remove('show');
+  }
+
   function showRegionBanner() {
+    if (announcedLayout === layout || state !== 'playing') return;
+    hideRegionBanner();
+    announcedLayout = layout;
     const biome = currentBiome();
     ui.regionBanner.innerHTML = `<small>REGION 0${(floor - 1) % chapters.length + 1}</small><strong>${biome.name}</strong><span>${biome.en}</span>`;
     ui.regionBanner.style.setProperty('--region-accent', biome.accent);
-    ui.regionBanner.classList.remove('show');
-    void ui.regionBanner.offsetWidth;
     ui.regionBanner.classList.add('show');
+    bannerTimer = setTimeout(hideRegionBanner, 2800);
   }
 
   function setupFloor() {
@@ -319,6 +340,8 @@
     spawnQueue = [];
     hazards = [];
     mapEffects = [];
+    toastTimer = 0;
+    ui.toast.classList.remove('show');
     player.vx = 0;
     player.vy = 0;
     player.dashTime = 0;
@@ -343,13 +366,13 @@
   }
 
   function roomAt(x, y) {
-    return layout.rooms.find((room) => Math.abs(x - room.cx) < room.half - 0.53 && Math.abs(y - room.cy) < room.half - 0.53);
+    return layout.rooms.find((room) => Math.abs(x - room.cx) < room.rx - 0.65 && Math.abs(y - room.cy) < room.ry - 0.65);
   }
 
   function clampToCurrentRoom(entity, pad = 0.45) {
     if (!currentRoom) return;
-    entity.x = clamp(entity.x, currentRoom.cx - currentRoom.half + pad, currentRoom.cx + currentRoom.half - pad);
-    entity.y = clamp(entity.y, currentRoom.cy - currentRoom.half + pad, currentRoom.cy + currentRoom.half - pad);
+    entity.x = clamp(entity.x, currentRoom.cx - currentRoom.rx + pad, currentRoom.cx + currentRoom.rx - pad);
+    entity.y = clamp(entity.y, currentRoom.cy - currentRoom.ry + pad, currentRoom.cy + currentRoom.ry - pad);
   }
 
   function enterRoom(room) {
@@ -365,7 +388,7 @@
       spawns.push({ x: room.cx + dx * 2.1, y: room.cy + dy * 2.1, type: 'boss', t: 1.1, max: 1.1 });
       toast(`${currentBoss().name}苏醒了`);
     } else {
-      toast(`${room.name} · 击败两波守卫`);
+      toast(`${room.name} · 击败 ${room.waveCount} 波守卫`);
     }
   }
 
@@ -373,14 +396,16 @@
     const room = currentRoom;
     room.cleared = true;
     currentRoom = null;
-    seals++;
+    if (room.type === 'seal') seals++;
+    else layout.cache.open = true;
     hazards = [];
     enemyBullets = [];
-    player.shards += 12;
+    player.shards += room.type === 'seal' ? 12 : 30;
     player.hp = Math.min(player.maxHp, player.hp + 8);
     for (let i = 0; i < 5; i++) orbs.push({ x: room.cx + rand(-1.4, 1.4), y: room.cy + rand(-1.4, 1.4), xp: 4, life: 30, phase: rand(0, TAU) });
     burst(room.cx, room.cy, currentBiome().accent, 28, 130);
-    toast(seals === 2 ? `两座封印已点亮 · ${layout.rooms[2].name}已开放` : '封印已点亮 · 寻找另一座');
+    toast(room.type === 'special' ? '试炼完成 · 余烬 +30' :
+      seals === 2 ? `两座封印已点亮 · ${layout.bossGate.room.name}已开放` : '封印已点亮 · 寻找另一座');
     sound.play('clear');
   }
 
@@ -421,37 +446,40 @@
   }
 
   function beginWave() {
+    const room = currentRoom;
+    const rng = room.rng;
     wave++;
-    const count = Math.min(14, 4 + floor + wave * 2);
-    spawnQueue = [];
-    for (let i = 0; i < count; i++) {
-      const elite = floor >= 2 && (i === count - 1 || (wave === TOTAL_WAVES && floor >= 3 && i === count - 2));
-      spawnQueue.push({ t: i * 0.3, type: chooseEnemyType(), elite });
-    }
+    const count = Math.min(14, 3 + floor + wave + Math.floor(rng() * 3));
+    const themed = ['sporeling', 'cinder', 'iceguard', 'riftling'][(floor - 1) % chapters.length];
+    const pools = [
+      ['slime', 'wraith', 'spider', themed],
+      ['archer', 'sentry', 'slime', themed],
+      ['brute', 'charger', 'wisp', themed],
+      ['bomber', 'stalker', 'summoner', themed]
+    ];
+    const pool = pools[(room.encounter + wave - 1) % pools.length];
+    const pattern = Math.floor(rng() * 4);
+    spawnQueue = Array.from({ length: count }, (_, i) => ({
+      t: i * (pattern === 0 ? 0.20 : 0.34),
+      type: pool[Math.floor(rng() * pool.length)],
+      rank: i === count - 1 && (room.type === 'special' || wave === room.waveCount) ? 'elite' :
+        i === count - 2 || rng() < 0.14 ? 'empowered' : 'normal',
+      ...edgePosition(room, pattern === 0 ? i % 4 : (pattern + Math.floor(i / 2)) % 4)
+    }));
     updateHUD();
   }
 
-  function chooseEnemyType() {
-    const biomeIndex = (floor - 1) % chapters.length;
-    const themed = ['sporeling', 'cinder', 'iceguard', 'riftling'][biomeIndex];
-    const pool = ['slime', 'wraith', themed, themed];
-    if (floor >= 2) pool.push('archer', 'brute', 'spider', 'sentry', 'wisp');
-    if (floor >= 3) pool.push('bomber', 'summoner', 'stalker', 'shaman');
-    if (floor >= 4) pool.push('charger', 'spider', 'stalker');
-    return pick(pool);
+  function edgePosition(room, side) {
+    const dx = (room.rng() * 2 - 1) * (room.rx - 1.2);
+    const dy = (room.rng() * 2 - 1) * (room.ry - 1.2);
+    const x = side === 1 ? room.rx - 1 : side === 3 ? 1 - room.rx : dx;
+    const y = side === 0 ? 1 - room.ry : side === 2 ? room.ry - 1 : dy;
+    return { x: room.cx + x, y: room.cy + y };
   }
 
-  function edgePosition() {
-    const room = currentRoom;
-    const side = (Math.random() * 4) | 0;
-    const a = rand(room.cx - room.half + 1, room.cx + room.half - 1);
-    if (side === 0) return { x: a, y: room.cy - room.half + 0.8 };
-    if (side === 1) return { x: room.cx + room.half - 0.8, y: a };
-    if (side === 2) return { x: a, y: room.cy + room.half - 0.8 };
-    return { x: room.cx - room.half + 0.8, y: a };
-  }
-
-  function spawnEnemy(type, x, y, elite = false) {
+  function spawnEnemy(type, x, y, rank = 'normal') {
+    const elite = rank === 'elite';
+    const empowered = rank === 'empowered';
     const scale = 1 + (floor - 1) * 0.15;
     const boss = currentBoss();
     const base = {
@@ -474,7 +502,7 @@
       boss: { hp: boss.hp, speed: 1.05, damage: 26, r: 0.9, xp: 120 }
     }[type];
     const eliteKind = elite ? pick(['berserker', 'shielded', 'frost', 'swift']) : null;
-    const eliteScale = elite ? 2.35 : 1;
+    const eliteScale = elite ? 2.15 : empowered ? 1.48 : 1;
     const hpScale = type === 'boss' ? 1 + Math.max(0, floor / 5 - 1) * 0.18 : scale;
     const hp = base.hp * hpScale * eliteScale;
     const baseShield = type === 'iceguard' ? 35 * scale : 0;
@@ -483,12 +511,13 @@
     x = spawnPoint.x;
     y = spawnPoint.y;
     enemies.push({
-      type, x, y, hp, maxHp: hp, speed: base.speed * (1 + (floor - 1) * 0.012) * (eliteKind === 'swift' ? 1.12 : 1),
-      damage: base.damage * (1 + (floor - 1) * 0.08) * (elite ? 1.35 : 1), r: base.r + (elite ? 0.08 : 0), xp: base.xp * (elite ? 3 : 1),
+      type, x, y, hp, maxHp: hp, speed: base.speed * (1 + (floor - 1) * 0.012) * (eliteKind === 'swift' ? 1.2 : empowered ? 1.16 : 1),
+      damage: base.damage * (1 + (floor - 1) * 0.08) * (elite ? 1.35 : empowered ? 1.2 : 1), r: base.r + (elite ? 0.1 : empowered ? 0.05 : 0), xp: Math.round(base.xp * (elite ? 3 : empowered ? 1.5 : 1)),
       phase: rand(0, TAU), hitFlash: 0, slow: 0, shootCd: rand(0.8, 1.8), bladeCd: 0,
       facing: 1, attackAnim: 0, teleportFlash: 0,
       vx: 0, vy: 0, spawn: type === 'boss' ? 0.8 : 0.35,
-      elite: !!elite, eliteKind, shield: Math.max(baseShield, eliteKind === 'shielded' ? 55 * scale : 0), maxShield: Math.max(baseShield, eliteKind === 'shielded' ? 55 * scale : 0),
+      elite, rank, eliteKind, eliteCd: 4.5,
+      shield: Math.max(baseShield, eliteKind === 'shielded' ? 55 * scale : 0), maxShield: Math.max(baseShield, eliteKind === 'shielded' ? 55 * scale : 0),
       bossKind: type === 'boss' ? boss.kind : null, attackCd: 1.4, specialCd: 4.5,
       windup: 0, dashTime: 0, dashX: 0, dashY: 0, summonCd: 2.5, explodeTimer: 0,
       phase2: false, combo: 0, action: null, actionTime: 0
@@ -508,7 +537,7 @@
     if (bossDefeated && !exitPortal) {
       bossDeathTimer -= dt;
       if (bossDeathTimer <= 0) {
-        const room = layout.rooms[2];
+        const room = layout.bossGate.room;
         const door = layout.bossGate;
         exitPortal = {
           x: room.cx + Math.sign(room.cx - door.x) * 4.1,
@@ -521,7 +550,10 @@
     updatePlayer(dt);
     if (!currentRoom && !bossDefeated) {
       const room = roomAt(player.x, player.y);
-      if (room && !room.cleared && (room.type !== 'boss' || seals === 2)) enterRoom(room);
+      if (room && !room.cleared && (
+        room.type === 'seal' || (room.type === 'boss' && seals === 2) ||
+        (layout.cache.room === room && layout.cache.type === 'ambush')
+      )) enterRoom(room);
     }
     if (exitPortal && dist2(player, exitPortal) < 0.7 ** 2) {
       clearFloor();
@@ -574,7 +606,7 @@
       if (player.dashCd <= 0) {
         let dx = mx, dy = my;
         if (Math.hypot(dx, dy) < 0.1) {
-          const a = getAimAngle();
+          const a = resolveAim(mouse.active).angle;
           dx = Math.cos(a);
           dy = Math.sin(a);
         }
@@ -615,8 +647,10 @@
     }
 
     player.fireCd -= dt;
-    const wantsFire = mouse.down || touch.fire || (autoFire && enemies.length > 0);
-    if (wantsFire && player.fireCd <= 0) shoot();
+    const manual = mouse.down || touch.fire;
+    const aim = resolveAim(manual && mouse.active);
+    player.aim = aim.angle;
+    if (player.fireCd <= 0 && (manual || (autoFire && aim.target))) shoot(aim.angle);
 
     if (player.orbitBlades > 0) {
       for (const e of enemies) {
@@ -650,92 +684,86 @@
     }
   }
 
-  function angleDiff(a, b) {
-    return Math.atan2(Math.sin(a - b), Math.cos(a - b));
-  }
-
-  function resolveAim() {
-    const mobile = touchLike();
-    let base = 0;
-    let nearest = null;
-    let nearestDist = Infinity;
-    for (const e of enemies) {
-      const d = dist2(player, e);
-      if (d < nearestDist) { nearestDist = d; nearest = e; }
-    }
-
-    if (mobile && !mouse.active) {
-      base = nearest ? Math.atan2(nearest.y - player.y, nearest.x - player.x) : 0;
-    } else if (mouse.active) {
+  function resolveAim(pointerAim) {
+    if (pointerAim) {
       const sx = (mouse.x - W / 2) / zoom + camX;
       const sy = (mouse.y - H / 2) / zoom + camY;
       const wx = (sx / TX + sy / TY) / 2;
       const wy = (sy / TY - sx / TX) / 2;
-      base = Math.atan2(wy - player.y, wx - player.x);
-    } else {
-      base = nearest ? Math.atan2(nearest.y - player.y, nearest.x - player.x) : 0;
+      return { angle: Math.atan2(wy - player.y, wx - player.x) };
     }
-
-    let target = mobile && !mouse.active ? nearest : null;
-    if (!target && nearest) {
-      let bestScore = Infinity;
-      const cone = mobile ? 0.72 : 0.15;
-      const range = mobile ? 13 : 7.5;
-      for (const e of enemies) {
-        const d = Math.sqrt(dist2(player, e));
-        if (d > range) continue;
-        const desired = Math.atan2(e.y - player.y, e.x - player.x);
-        const diff = Math.abs(angleDiff(desired, base));
-        if (diff > cone) continue;
-        const score = d + diff * (mobile ? 2 : 18);
-        if (score < bestScore) { bestScore = score; target = e; }
+    let target;
+    let nearest = 14 ** 2;
+    for (const e of enemies) {
+      const d = dist2(player, e);
+      if (d >= nearest || e.spawn > 0 || bulletHitsWall(player.x, player.y, e.x, e.y)) continue;
+      let clear = true;
+      const steps = Math.ceil(Math.sqrt(d));
+      for (let i = 1; i < steps; i++) {
+        if (!layout.has(lerp(player.x, e.x, i / steps), lerp(player.y, e.y, i / steps))) {
+          clear = false;
+          break;
+        }
       }
+      if (clear) { nearest = d; target = e; }
     }
-
-    let angle = base;
-    if (target) {
-      const travel = Math.sqrt(dist2(player, target)) / player.bulletSpeed;
-      const lead = mobile ? 0.9 : 0.3;
-      const tx = target.x + (target.vx || 0) * travel * lead;
-      const ty = target.y + (target.vy || 0) * travel * lead;
-      const desired = Math.atan2(ty - player.y, tx - player.x);
-      angle = base + angleDiff(desired, base) * (mobile ? 1 : 0.62);
+    if (!target) {
+      const moving = Math.hypot(player.vx, player.vy) > 0.1;
+      if (!moving && mouse.active) return resolveAim(true);
+      return { angle: moving ? Math.atan2(player.vy, player.vx) : player.aim };
     }
-    return { angle, target, mobile };
+    const travel = Math.sqrt(nearest) / (player.bulletSpeed * equipped().speed);
+    const tx = target.x + target.vx * travel * 0.7;
+    const ty = target.y + target.vy * travel * 0.7;
+    return { target, angle: Math.atan2(ty - player.y, tx - player.x) };
   }
 
-  function getAimAngle() {
-    return resolveAim().angle;
+  function cycleWeapon() {
+    if (state !== 'playing' || player.arsenal.length < 2) return;
+    const index = player.arsenal.indexOf(player.weapon);
+    player.weapon = player.arsenal[(index + 1) % player.arsenal.length];
+    toast(`已装备 · ${equipped().name}`);
+    updateHUD();
   }
 
-  function shoot() {
-    const aim = resolveAim();
-    const base = aim.angle;
-    const count = player.multishot;
+  function shoot(base) {
+    const weapon = equipped();
+    const count = player.multishot + weapon.count - 1;
+    const muzzleX = player.x + Math.cos(base) * weapon.length;
+    const muzzleY = player.y + Math.sin(base) * weapon.length;
+    const blocked = bulletHitsWall(player.x, player.y, muzzleX, muzzleY);
     for (let i = 0; i < count; i++) {
-      const a = base + (i - (count - 1) / 2) * 0.13;
+      const a = base + (i - (count - 1) / 2) * weapon.spread;
       const crit = Math.random() < player.crit;
+      if (blocked) break;
       bullets.push({
-        x: player.x + Math.cos(a) * 0.45, y: player.y + Math.sin(a) * 0.45,
-        px: player.x, py: player.y,
-        vx: Math.cos(a) * player.bulletSpeed, vy: Math.sin(a) * player.bulletSpeed,
-        life: 1.5, damage: player.damage * (crit ? 1.8 : 1), crit,
-        pierce: player.pierce, hit: new Set(), r: crit ? 0.13 : 0.09,
-        target: aim.target, seek: aim.mobile ? 5.5 : 0.85
+        x: muzzleX, y: muzzleY, px: player.x, py: player.y,
+        vx: Math.cos(a) * player.bulletSpeed * weapon.speed, vy: Math.sin(a) * player.bulletSpeed * weapon.speed,
+        life: player.weapon === 1 ? 0.58 : 1.35, damage: player.damage * weapon.damage * (crit ? 1.8 : 1), crit,
+        pierce: player.pierce + (player.weapon === 2 ? 1 : 0), hit: new Set(),
+        r: crit ? 0.13 : 0.09, color: weapon.color
       });
     }
-    player.fireCd = player.fireRate;
-    player.fireFlash = 0.07;
+    player.fireCd = player.fireRate * weapon.rate;
+    player.fireFlash = 0.09;
     player.recoil = 1;
-    const shellAngle = base + Math.PI / 2;
-    particles.push({ x: player.x, y: player.y, z: 20, vx: Math.cos(shellAngle) * 1.2, vy: Math.sin(shellAngle) * 1.2, vz: 35, life: 0.45, max: 0.45, color: '#d8b16a', size: 2 });
+    if (blocked) burst(player.x, player.y, weapon.color, 4, 40);
     sound.play('shoot');
   }
 
   function updateInteractables(dt) {
     player.inSpore = false;
-    for (const h of hazards) {
-      if (h.type === 'vent' || h.type === 'iceSpike') {
+    for (let i = hazards.length - 1; i >= 0; i--) {
+      const h = hazards[i];
+      if (h.type === 'strike') {
+        h.remaining -= dt;
+        if (h.remaining <= 0) {
+          hazards.splice(i, 1);
+          addMapEffect('ring', h.x, h.y, 0.4, 0.4, h.r, h.color);
+          burst(h.x, h.y, h.color, 13, 100);
+          if (dist2(player, h) < h.r ** 2 && player.invuln <= 0) hurtPlayer(h.damage, player.x - h.x, player.y - h.y);
+        }
+      } else if (h.type === 'vent' || h.type === 'iceSpike') {
         const cycle = (worldTime + h.phase) % 4.4;
         h.warning = cycle > 2.9 && cycle <= 3.55;
         h.active = cycle > 3.55 && cycle <= 4.05;
@@ -766,15 +794,41 @@
     }
 
     const chest = layout.cache;
-    if (!chest.open && dist2(player, chest) < 0.9 ** 2) {
-      chest.open = true;
+    const event = layout.event;
+    if (event && !event.used && dist2(player, event) < 0.7 ** 2) {
+      event.used = true;
+      if (event.type === 'spark') {
+        player.shards += 8;
+        player.hp = Math.min(player.maxHp, player.hp + 10);
+        burst(event.x, event.y, '#a9efce', 18, 95);
+        toast('游离余烬 · 恢复 10 生命 · 余烬 +8');
+      } else {
+        player.shards += 5;
+        hazards.push({ type: 'strike', x: event.x, y: event.y, r: 1.12, color: '#ffa271',
+          remaining: 1.1, max: 1.1, damage: 12 + floor });
+        toast('余烬陷阱 · 离开破裂的桥板');
+      }
+    }
+    if (chest.open || chest.type === 'ambush' || dist2(player, chest) > 1.1 ** 2) return;
+    chest.open = true;
+    chest.room.cleared = true;
+    if (chest.type === 'shrine') {
+      player.maxHp += 5;
+      player.hp = Math.min(player.maxHp, player.hp + 35);
+      toast('回生祭坛 · 恢复 35 生命 · 生命上限 +5');
+    } else if (chest.type === 'armory' && player.arsenal.length < WEAPONS.length) {
+      const available = [1, 2].filter(index => !player.arsenal.includes(index));
+      player.weapon = available[Math.floor(chest.room.rng() * available.length)];
+      player.arsenal.push(player.weapon);
+      toast(`拾取 ${equipped().name} · 点击武器名或按 Q 切换`);
+    } else {
       player.shards += 15;
       player.hp = Math.min(player.maxHp, player.hp + 18);
       for (let i = 0; i < 6; i++) orbs.push({ x: chest.x + rand(-0.6, 0.6), y: chest.y + rand(-0.6, 0.6), xp: 5, life: 30, phase: rand(0, TAU) });
-      burst(chest.x, chest.y, '#ffd27a', 24, 130);
-      toast('储藏间补给 · 生命 +18 · 余烬 +15');
-      sound.play('xp');
+      toast('密藏补给 · 恢复 18 生命 · 余烬 +15');
     }
+    burst(chest.x, chest.y, chest.color, 24, 130);
+    sound.play('xp');
   }
 
   function updateMapEffects(dt) {
@@ -793,8 +847,7 @@
       spawnQueue[i].t -= dt;
       if (spawnQueue[i].t <= 0) {
         const s = spawnQueue[i];
-        const p = edgePosition();
-        spawns.push({ x: p.x, y: p.y, type: s.type, t: 0.7, max: 0.7 });
+        spawns.push({ ...s, t: 0.7, max: 0.7 });
         spawnQueue.splice(i, 1);
       }
     }
@@ -802,7 +855,7 @@
       const s = spawns[i];
       s.t -= dt;
       if (s.t <= 0) {
-        spawnEnemy(s.type, s.x, s.y, s.elite);
+        spawnEnemy(s.type, s.x, s.y, s.rank);
         burst(s.x, s.y, '#7f5aa6', 8, 65);
         spawns.splice(i, 1);
       }
@@ -828,6 +881,12 @@
       const nx = dx / d;
       const ny = dy / d;
       let speed = e.speed * (e.slow > 0 ? 0.52 : 1);
+      if (e.elite) e.eliteCd -= dt;
+      if (e.elite && e.spawn <= 0 && e.eliteCd <= 0 && d < 7) {
+        e.eliteCd = 4.3;
+        hazards.push({ type: 'strike', x: player.x, y: player.y, r: 0.95,
+          color: '#ffc471', remaining: 0.9, max: 0.9, damage: e.damage * 0.85 });
+      }
       if (e.eliteKind === 'berserker' && e.hp < e.maxHp * 0.5) speed *= 1.25;
       let vx = 0, vy = 0;
 
@@ -839,14 +898,19 @@
             burst(e.x, e.y, color, 32, 180);
             addMapEffect('ring', e.x, e.y, 0.45, 0.45, 2.2, color);
             shake = Math.max(shake, 8);
-            if (dist2(e, player) < 2.25 ** 2) hurtPlayer(e.damage, nx, ny);
-            damageEnemy(e, e.hp, false);
+            if (dist2(e, player) < 2.25 ** 2 && player.invuln <= 0) hurtPlayer(e.damage, nx, ny);
+            if (e.elite) {
+              e.attackCd = 2.1;
+              e.x -= nx * 1.2;
+              e.y -= ny * 1.2;
+              clampToCurrentRoom(e, e.r + 0.18);
+            } else damageEnemy(e, e.hp, false);
             continue;
           }
         } else {
           vx = nx * speed;
           vy = ny * speed;
-          if (d < 1.45) e.explodeTimer = 0.72;
+          if (d < 1.45 && e.attackCd <= 0) e.explodeTimer = 0.72;
         }
       } else if (e.type === 'charger' || e.type === 'cinder') {
         if (e.windup > 0) {
@@ -1105,6 +1169,22 @@
   function updateBoss(e, dt, nx, ny, d, speed) {
     if (!e.phase2 && e.hp < e.maxHp * 0.5) {
       e.phase2 = true;
+      const patterns = {
+        warden: { offsets: [[0, 0], [1.9, 0], [-1.9, 0], [0, 1.9], [0, -1.9]], r: 0.8, delay: 0.85 },
+        broodmother: { offsets: [[0, 0], [1.6, 1.6], [-1.6, -1.6]], r: 1.12, delay: 0.94 },
+        colossus: { offsets: [[-2.8, 0], [-1.4, 0], [0, 0], [1.4, 0], [2.8, 0]], r: 0.79, delay: 0.82 },
+        herald: { offsets: [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]], r: 1.28, delay: 0.85 },
+        forge: { offsets: [[0, 0], [0, 2.25], [0, -2.25]], r: 1.18, delay: 1.05 },
+        eye: { offsets: [[0, 0], [1.15, -1.15], [-1.15, 1.15]], r: 0.99, delay: 0.87 }
+      };
+      const pattern = patterns[e.bossKind];
+      pattern.offsets.forEach(([x, y], index) => {
+        const point = { x: player.x + x, y: player.y + y };
+        clampToCurrentRoom(point, 0.85);
+        const duration = pattern.delay + index * 0.13;
+        hazards.push({ ...point, type: 'strike', r: pattern.r, color: currentBoss().color,
+          remaining: duration, max: duration, damage: e.damage * 0.82 });
+      });
       e.action = 'enrage';
       e.actionTime = 1.1;
       e.attackCd = 0.4;
@@ -1316,31 +1396,23 @@
       const b = bullets[i];
       const px = b.px ?? b.x;
       const py = b.py ?? b.y;
-      if (b.target && b.target.hp > 0 && b.seek > 0) {
-        const desired = Math.atan2(b.target.y - b.y, b.target.x - b.x);
-        const current = Math.atan2(b.vy, b.vx);
-        const turn = clamp(angleDiff(desired, current), -b.seek * dt, b.seek * dt);
-        const speed = Math.hypot(b.vx, b.vy);
-        const next = current + turn;
-        b.vx = Math.cos(next) * speed;
-        b.vy = Math.sin(next) * speed;
-      } else b.target = null;
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.life -= dt;
       let remove = b.life <= 0 || Math.abs(b.x) > LIMIT + 2 || Math.abs(b.y) > LIMIT + 2;
       if (!remove && bulletHitsWall(px, py, b.x, b.y)) remove = true;
       if (!remove) {
-        for (const e of enemies) {
-          if (e.spawn > 0 || b.hit.has(e)) continue;
-          if (segmentDist2(px, py, b.x, b.y, e.x, e.y) < (b.r + e.r) ** 2) {
-            b.hit.add(e);
-            damageEnemy(e, b.damage, b.crit);
-            if (player.frost > 0) e.slow = Math.max(e.slow, 1.1 + player.frost * 0.35);
-            burst(e.x, e.y, b.crit ? '#ffd27a' : '#ff9b52', b.crit ? 8 : 4, 75);
-            if (b.pierce > 0) b.pierce--;
-            else { remove = true; break; }
-          }
+        const hits = enemies.filter(e => e.spawn <= 0 && !b.hit.has(e) &&
+          segmentDist2(px, py, b.x, b.y, e.x, e.y) < (b.r + e.r) ** 2);
+        hits.sort((a, c) => (a.x - c.x) * b.vx + (a.y - c.y) * b.vy);
+        for (const e of hits) {
+          if (e.hp <= 0 || !enemies.includes(e)) continue;
+          b.hit.add(e);
+          damageEnemy(e, b.damage, b.crit);
+          if (player.frost > 0) e.slow = Math.max(e.slow, 1.1 + player.frost * 0.35);
+          burst(e.x, e.y, b.crit ? '#ffd27a' : b.color, b.crit ? 8 : 4, 75);
+          if (b.pierce > 0) b.pierce--;
+          else { remove = true; break; }
         }
       }
       b.px = b.x;
@@ -1386,7 +1458,7 @@
     if (index === -1) return;
     enemies.splice(index, 1);
     player.kills++;
-    const shards = e.type === 'boss' ? 60 : e.elite ? 18 : e.type === 'brute' ? 4 : e.type === 'archer' ? 3 : 1;
+    const shards = e.type === 'boss' ? 60 : e.elite ? 18 : e.rank === 'empowered' ? 4 : e.type === 'brute' ? 4 : e.type === 'archer' ? 3 : 1;
     player.shards += shards;
     orbs.push({ x: e.x, y: e.y, xp: e.xp, life: 30, phase: rand(0, TAU) });
     if (e.type === 'boss') {
@@ -1576,7 +1648,7 @@
     }
     waveDelay -= dt;
     if (waveDelay > 0) return;
-    if (wave < TOTAL_WAVES) {
+    if (wave < currentRoom.waveCount) {
       beginWave();
       toast(`第 ${wave} 波来袭`);
     } else {
@@ -1697,7 +1769,11 @@
       }
     }
     const chest = layout.cache;
-    if (visible(chest)) drawables.push({ depth: chest.x + chest.y, draw: () => art.chest(ctx, chest, layout.chapter) });
+    if (visible(chest)) drawables.push({ depth: chest.x + chest.y, draw: () => art.special(ctx, chest, layout.chapter, worldTime) });
+    const event = layout.event;
+    if (event && !event.used && visible(event)) {
+      drawables.push({ depth: event.x + event.y, draw: () => art.routeEvent(ctx, event, worldTime) });
+    }
     for (const s of spawns) drawables.push({ depth: s.x + s.y, draw: () => drawSpawn(s) });
     for (const o of orbs) drawables.push({ depth: o.x + o.y, draw: () => drawOrb(o) });
     for (const e of enemies) drawables.push({ depth: e.x + e.y, draw: () => drawEnemy(e) });
@@ -1743,10 +1819,6 @@
     }
   }
 
-  function drawSprite(name, x, y, scale = 2, flip = false, alpha = 1, scaleX = 1, scaleY = 1, rotation = 0) {
-    window.VaultActors.draw(ctx, name, x, y, scale, flip, alpha, scaleX, scaleY, rotation);
-  }
-
   function drawShadow(x, y, r, lift = 0) {
     const p = project(x, y);
     const scale = clamp(1 - lift * 0.055, 0.62, 1);
@@ -1763,60 +1835,25 @@
     ctx.restore();
   }
 
-  function drawPlayerLegs(x, y, face, swing, alpha = 1) {
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(Math.round(x), Math.round(y));
-    if (face < 0) ctx.scale(-1, 1);
-    const leftLift = swing;
-    const rightLift = -swing;
-    ctx.fillStyle = '#30394a';
-    ctx.fillRect(-6, -8 + leftLift, 4, 8 - leftLift);
-    ctx.fillRect(3, -8 + rightLift, 4, 8 - rightLift);
-    ctx.fillStyle = '#1b2230';
-    ctx.fillRect(-7, -1 + leftLift, 6, 4);
-    ctx.fillRect(2, -1 + rightLift, 6, 4);
-    ctx.fillStyle = '#4a5668';
-    ctx.fillRect(-7, -1 + leftLift, 6, 1);
-    ctx.fillRect(2, -1 + rightLift, 6, 1);
-    ctx.restore();
-  }
-
   function drawPlayer() {
     const p = project(player.x, player.y);
-    const aim = getAimAngle();
-    const screenAngle = Math.atan2((Math.sin(aim) + Math.cos(aim)) * TY, (Math.cos(aim) - Math.sin(aim)) * TX);
-    const bob = player.moving ? Math.sin(worldTime * 15) * 1.2 : Math.sin(worldTime * 3) * 0.4;
-    const lean = player.moving ? Math.sin(worldTime * 15) * 0.04 : 0;
-    drawShadow(player.x, player.y, 0.42, Math.max(0, -bob));
-
-    for (const g of player.ghosts) {
-      const gp = project(g.x, g.y);
-      ctx.save();
-      ctx.globalAlpha = g.life / g.max * 0.28;
-      drawPlayerLegs(gp.x, gp.y + bob, g.face, 0, g.life / g.max * 0.28);
-      drawSprite('player', gp.x, gp.y + bob, 2, g.face < 0, 1);
-      ctx.restore();
+    const direction = project(Math.cos(player.aim), Math.sin(player.aim));
+    const weapon = equipped();
+    const step = player.moving ? Math.sin(player.stepPhase) : 0;
+    const bob = player.moving ? -Math.abs(step) * 1.8 : Math.sin(worldTime * 3) * 0.55;
+    const pose = {
+      angle: Math.atan2(direction.y, direction.x), time: worldTime, step,
+      dash: player.dashTime > 0 ? 1 : 0,
+      alpha: player.invuln > 0 && Math.floor(worldTime * 18) % 2 === 0 ? 0.63 : 1,
+      recoil: player.recoil, flash: player.fireFlash > 0,
+      weapon, weaponId: player.weapon, barrel: Math.hypot(direction.x, direction.y) * weapon.length
+    };
+    drawShadow(player.x, player.y, 0.42, -bob);
+    for (const ghost of player.ghosts) {
+      const g = project(ghost.x, ghost.y);
+      window.VaultActors.player(ctx, g.x, g.y, { ...pose, dash: 1, flash: false, alpha: ghost.life / ghost.max * 0.22 });
     }
-
-    ctx.save();
-    ctx.translate(Math.round(p.x), Math.round(p.y - 22 + bob));
-    ctx.rotate(screenAngle);
-    const scarfWave = Math.sin(worldTime * 9) * 4;
-    ctx.fillStyle = '#8f3f37';
-    ctx.beginPath();
-    ctx.moveTo(-4, -4); ctx.lineTo(-20 - (player.moving ? 8 : 0), -2 + scarfWave); ctx.lineTo(-26 - (player.moving ? 10 : 0), 5 + scarfWave); ctx.lineTo(-8, 5); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#d36a4d'; ctx.fillRect(-18 - (player.moving ? 6 : 0), -1 + scarfWave, 12, 3);
-    ctx.restore();
-
-    const bodyAlpha = player.invuln > 0 && Math.floor(worldTime * 18) % 2 === 0 ? 0.55 : player.hitFlash > 0 ? 0.75 : 1;
-    const stepSwing = player.moving ? Math.sin(player.stepPhase) * 3 : 0;
-    drawPlayerLegs(p.x, p.y + bob, player.face, stepSwing, bodyAlpha);
-    ctx.save();
-    ctx.translate(Math.round(p.x), Math.round(p.y + bob));
-    ctx.rotate(lean);
-    drawSprite('player', 0, 0, 2, player.face < 0, bodyAlpha);
-    ctx.restore();
+    window.VaultActors.player(ctx, p.x, p.y + bob, pose);
 
     if (player.shield > 0) {
       const pulse = 28 + Math.sin(worldTime * 4) * 2;
@@ -1826,38 +1863,6 @@
       ctx.strokeStyle = 'rgba(190,240,255,.25)';
       ctx.beginPath(); ctx.ellipse(p.x, p.y - 24, pulse + 5, (pulse + 5) * 0.78, worldTime, 0, TAU); ctx.stroke();
     }
-
-    ctx.save();
-    const shoulderOffsetX = Math.cos(screenAngle + Math.PI / 2) * 5;
-    const shoulderOffsetY = Math.sin(screenAngle + Math.PI / 2) * 5;
-    ctx.translate(Math.round(p.x + 2 + shoulderOffsetX), Math.round(p.y - 15 + bob + shoulderOffsetY));
-    ctx.rotate(screenAngle);
-    const recoil = -player.recoil * 5;
-    ctx.fillStyle = '#d8b18a'; ctx.fillRect(1 + recoil, -3, 9, 6);
-    ctx.fillStyle = '#2a2530'; ctx.fillRect(-5 + recoil, -6, 14, 12);
-    ctx.fillStyle = '#6e4a38'; ctx.fillRect(-7 + recoil, -4, 12, 8);
-    ctx.fillStyle = '#3b3440'; ctx.fillRect(5 + recoil, -5, 20, 10);
-    ctx.fillStyle = '#786a78'; ctx.fillRect(8 + recoil, -4, 16, 3);
-    ctx.fillStyle = '#d9b26c'; ctx.fillRect(20 + recoil, -3, 10, 6);
-    ctx.fillStyle = '#2b2530'; ctx.fillRect(27 + recoil, -2, 5, 4);
-    ctx.fillStyle = '#14121a'; ctx.fillRect(10 + recoil, -9, 8, 4);
-    ctx.fillStyle = '#78d9ff'; ctx.fillRect(12 + recoil, -8, 4, 2);
-    ctx.fillStyle = '#ff8a3d'; ctx.fillRect(2 + recoil, -2, 4, 4);
-    if ((player.upgrades.might || 0) > 0) {
-      ctx.fillStyle = '#ffc46b'; ctx.fillRect(0 + recoil, -3, 2, 6);
-      ctx.fillStyle = 'rgba(255,138,61,.18)'; ctx.fillRect(-8 + recoil, -8, 12, 16);
-    }
-    if (player.multishot > 1) {
-      ctx.fillStyle = '#3b3440'; ctx.fillRect(7 + recoil, 3, 18, 4);
-      ctx.fillStyle = '#d9b26c'; ctx.fillRect(22 + recoil, 3, 7, 3);
-    }
-    if (player.fireFlash > 0) {
-      const flare = 8 + Math.sin(worldTime * 40) * 3;
-      ctx.fillStyle = '#ff8a3d'; ctx.fillRect(31 + recoil, -flare / 2, flare * 1.5, flare);
-      ctx.fillStyle = '#ffd27a'; ctx.fillRect(31 + recoil, -flare / 3, flare, flare * 0.66);
-      ctx.fillStyle = '#fff1b0'; ctx.fillRect(31 + recoil, -2, flare * 0.7, 4);
-    }
-    ctx.restore();
 
     if (player.orbitBlades > 0) {
       for (let i = 0; i < player.orbitBlades; i++) {
@@ -1877,14 +1882,13 @@
   function drawEnemy(e) {
     const p = project(e.x, e.y);
     const spawnScale = e.spawn > 0 ? clamp(1 - e.spawn / (e.type === 'boss' ? 0.8 : 0.35), 0.1, 1) : 1;
-    const sprite = e.type === 'boss' ? (e.bossKind === 'warden' ? 'boss' : e.bossKind) : e.type;
     const floating = ['wraith', 'riftling', 'stalker', 'wisp', 'shaman', 'herald'].includes(e.type);
     const bob = e.type === 'slime' ? Math.abs(Math.sin(worldTime * 7 + e.phase)) * -3 : floating ? Math.sin(worldTime * 5 + e.phase) * 3 : e.type === 'spider' ? Math.sin(worldTime * 18 + e.phase) * 0.8 : Math.sin(worldTime * 8 + e.phase) * 0.9;
     const scale = e.type === 'boss' ? (e.bossKind === 'broodmother' ? 2.5 : e.bossKind === 'colossus' ? 2.7 : 2.8) : e.type === 'brute' || e.type === 'charger' || e.type === 'iceguard' ? 2.4 : e.type === 'summoner' || e.type === 'shaman' ? 2.1 : e.type === 'sentry' ? 2.2 : 2;
 
-    if (e.elite) {
+    if (e.rank !== 'normal') {
       ctx.save();
-      ctx.strokeStyle = `${currentBiome().accent}88`;
+      ctx.strokeStyle = e.elite ? '#ffd583aa' : '#8ce3d477';
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.ellipse(p.x, p.y + 1, 25 + Math.sin(worldTime * 4) * 2, 12, 0, 0, TAU); ctx.stroke();
       ctx.restore();
@@ -1958,7 +1962,8 @@
     ctx.globalAlpha = e.spawn > 0 ? 0.35 + spawnScale * 0.65 : 1;
     drawShadow(e.x, e.y, e.r * 1.1, Math.max(0, -bob));
     if (e.hitFlash > 0) ctx.globalAlpha *= 0.65;
-    drawSprite(sprite, p.x, p.y + bob, scale, (e.facing || 1) < 0, e.teleportFlash > 0 ? 0.55 : e.hitFlash > 0 ? 0.65 : 1, stretchX, stretchY, tilt);
+    if (e.teleportFlash > 0) ctx.globalAlpha *= 0.55;
+    window.VaultActors.enemy(ctx, e, p.x, p.y + bob, scale * 0.71, stretchX, stretchY, tilt, worldTime, currentBoss().color);
     ctx.restore();
 
     if (e.elite) {
@@ -2016,9 +2021,9 @@
       ctx.save();
       ctx.translate(Math.round(p.x), Math.round(p.y - 18));
       ctx.rotate(a);
-      ctx.fillStyle = b.crit ? 'rgba(255,210,122,.25)' : 'rgba(255,138,61,.2)';
+      ctx.fillStyle = b.crit ? '#ffd27a55' : `${b.color}44`;
       ctx.fillRect(-15, -4, 25, 8);
-      ctx.fillStyle = b.crit ? '#ffd27a' : '#ff9b52';
+      ctx.fillStyle = b.crit ? '#ffd27a' : b.color;
       ctx.fillRect(-5, -2, 11, 4);
       ctx.fillStyle = '#fff1b0'; ctx.fillRect(1, -1, 5, 2);
       ctx.restore();
@@ -2136,6 +2141,12 @@
   }
 
   function bindEvents() {
+    if (window.VaultAndroid) {
+      $('apkDownload').hidden = true;
+      const updateButton = $('updateBtn');
+      updateButton.hidden = false;
+      updateButton.addEventListener('click', () => window.VaultAndroid.checkForUpdate());
+    }
     window.addEventListener('resize', resize);
     portrait.addEventListener('change', resize);
     touchPointer.addEventListener('change', resize);
@@ -2155,6 +2166,7 @@
       } else if (state === 'playing' && ['Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)) dashRequested = true;
       else if (state === 'playing' && e.code === 'KeyJ') mouse.down = true;
       else if (state === 'playing' && e.code === 'KeyM') toggleMap();
+      else if (state === 'playing' && e.code === 'KeyQ') cycleWeapon();
       else if (state === 'playing' && e.code === 'KeyE' && exitPortal && dist2(player, exitPortal) <= 2.5 ** 2) clearFloor();
     });
     window.addEventListener('keyup', (e) => {
@@ -2205,6 +2217,7 @@
     $('pauseBtn').addEventListener('click', pauseGame);
     $('resumeBtn').addEventListener('click', resumeGame);
     $('nextFloorBtn').addEventListener('click', nextFloor);
+    $('weaponBtn').addEventListener('click', cycleWeapon);
     ui.autoFireBtn.addEventListener('click', () => {
       autoFire = !autoFire;
       ui.autoFireBtn.classList.toggle('active', autoFire);

@@ -124,6 +124,8 @@ h1 span { display: block; color: var(--ember); margin-left: .55em; text-shadow: 
 .skill i { position: absolute; bottom: 0; left: 0; height: 2px; width: 100%; background: var(--ember); transform-origin: left; }
 .auto-fire { height: 36px; padding: 0 12px; border: 1px solid var(--line); background: rgba(8,12,21,.75); color: #6f788b; font-size: 10px; letter-spacing: 1px; }
 .auto-fire span { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: #4c5260; }
+.auto-fire.weapon { color: #eac58f; }
+.auto-fire.weapon:disabled { cursor: default; opacity: .75; }
 .auto-fire.active { color: #bcefe5; border-color: rgba(85,214,194,.25); }
 .auto-fire.active span { background: var(--teal); box-shadow: 0 0 7px var(--teal); }
 
@@ -213,7 +215,6 @@ h1 span { display: block; color: var(--ember); margin-left: .55em; text-shadow: 
 .region-banner em { margin-top: 12px; color: var(--region-accent, #ff9b52); font-size: 10px; font-style: normal; letter-spacing: 3px; opacity: .8; }
 .region-banner.show { animation: regionReveal 2.8s ease both; }
 @keyframes regionReveal { 0% { opacity: 0; transform: translate(-50%, 24px) scale(.96); } 14%, 72% { opacity: 1; transform: translate(-50%, 0) scale(1); } 100% { opacity: 0; transform: translate(-50%, -18px) scale(1.02); } }
-.modal-screen:not(.hidden) ~ .region-banner,
 .modal-screen:not(.hidden) ~ .toast { display: none; }
 .damage-flash { position: absolute; inset: 0; z-index: 9; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 35%, rgba(220,45,45,.55)); transition: opacity .12s; }
 .damage-flash.show { opacity: 1; }
@@ -334,6 +335,7 @@ h1 span { display: block; color: var(--ember); margin-left: .55em; text-shadow: 
 }
 .map-button kbd { height: 17px; min-width: 17px; padding: 0 3px; }
 .menu-footer { justify-content: flex-end; }
+.apk-download { color: #efc99b; text-underline-offset: 3px; margin-right: 12px; white-space: nowrap; }
 
 @media (max-width: 760px), (any-pointer: coarse) {
   .map-tools { top: max(53px, calc(env(safe-area-inset-top) + 38px)); bottom: auto; right: max(15px, env(safe-area-inset-right)); }
