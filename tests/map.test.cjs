@@ -34,10 +34,10 @@ function reachable(map, closed = []) {
 }
 
 test('generated layouts vary, event rooms stay rare and doors cannot be bypassed', () => {
-  const types = new Set(), routes = new Set(), layouts = new Set(), modes = new Set();
+  const types = new Set(), routes = new Set(), layouts = new Set(), modes = new Set(), waves = new Set();
   let rareFloors = 0, lootFloors = 0, total = 0;
-  for (let floor = 1; floor <= 6; floor++) {
-    for (let seed = 0; seed < 170; seed++) {
+  for (let floor = 1; floor <= 9; floor++) {
+    for (let seed = 0; seed < 120; seed++) {
       const map = create(floor, seed);
       const available = reachable(map);
       assert.equal(available.size, map.tiles.size, `floor ${floor}, seed ${seed}`);
@@ -55,7 +55,13 @@ test('generated layouts vary, event rooms stay rare and doors cannot be bypassed
       for (const room of map.rooms) {
         assert.equal(map.tiles.get(key(room.cx, room.cy)).room, room);
         const gates = map.doors.filter(gate => gate.room === room);
-        if (room.mode) modes.add(room.mode.id);
+        if (room.mode) {
+          modes.add(room.mode.id);
+          assert.ok(room.waveCount >= 3 && room.waveCount <= 5);
+          assert.ok(room.rx >= 6.5 && room.ry >= 6.5);
+          waves.add(room.waveCount);
+        }
+        if (room.type === 'boss') assert.ok(room.rx >= 9.5 && room.ry >= 9.5);
         if (!gates.length) continue;
         const limited = reachable(map, gates);
         assert.ok(!limited.has(key(room.cx, room.cy)), `gate bypass at ${floor}/${seed}/${room.id}`);
@@ -84,6 +90,7 @@ test('generated layouts vary, event rooms stay rare and doors cannot be bypassed
   }
   assert.ok(layouts.size > 800);
   assert.equal(routes.size, 4);
+  assert.deepEqual([...waves].sort(), [3, 4, 5]);
   assert.deepEqual([...modes].sort(), ['crossfire', 'duel', 'hold', 'waves']);
   assert.deepEqual([...types].sort(), ['ambush', 'armory', 'bargain', 'chest', 'relay', 'salvage', 'shrine', 'survival']);
   assert.ok(rareFloors / total > 0.13 && rareFloors / total < 0.24);

@@ -211,16 +211,36 @@
 
   function bake(map) {
     const sorted = [...map.banks, ...map.tiles.values()].sort((a, b) => a.x + a.y - b.x - b.y);
-    const points = sorted.map((t) => xy(t.x, t.y));
-    const left = Math.min(...points.map((p) => p[0])) - 50;
-    const top = Math.min(...points.map((p) => p[1])) - 32;
-    const image = document.createElement('canvas');
-    image.width = Math.max(...points.map((p) => p[0])) - left + 50;
-    image.height = Math.max(...points.map((p) => p[1])) - top + 64;
-    const brush = image.getContext('2d');
-    brush.translate(-left, -top);
-    for (const t of sorted) drawTile(brush, t, map);
-    return { image, left, top };
+    const size = 768;
+    const chunks = new Map();
+    for (const tile of sorted) {
+      const [x, y] = xy(tile.x, tile.y);
+      const z = tile.z || 0;
+      for (let row = Math.floor((y - z - 15) / size); row <= Math.floor((y - z + 55) / size); row++) {
+        for (let col = Math.floor((x - 30) / size); col <= Math.floor((x + 30) / size); col++) {
+          const id = `${col},${row}`;
+          let chunk = chunks.get(id);
+          if (!chunk) {
+            const image = document.createElement('canvas');
+            image.width = image.height = size;
+            const brush = image.getContext('2d');
+            chunk = { image, brush, left: col * size, top: row * size };
+            brush.translate(-chunk.left, -chunk.top);
+            chunks.set(id, chunk);
+          }
+          drawTile(chunk.brush, tile, map);
+        }
+      }
+    }
+    return [...chunks.values()];
+  }
+
+  function terrain(ctx, chunks, view) {
+    for (const { image, left, top } of chunks) {
+      if (left > view.right || left + image.width < view.left ||
+          top > view.bottom || top + image.height < view.top) continue;
+      ctx.drawImage(image, left, top);
+    }
   }
 
   function water(ctx, map, time, view) {
@@ -404,7 +424,7 @@
     }
   }
 
-  function minimap(canvas, map, player, active, exitPoint) {
+  function minimap(canvas, map, player, active, exitPoint, enemies) {
     const ctx = canvas.getContext('2d');
     const [x0, y0, x1, y1] = map.bounds;
     const scale = Math.min((canvas.width - 20) / (x1 - x0 + 1), (canvas.height - 14) / (y1 - y0 + 1));
@@ -422,9 +442,12 @@
     for (const room of map.rooms) if (room.type !== 'special') marker(room.cx, room.cy, 5, room.cleared ? '#a5e9ae' : room.type === 'boss' || room.type === 'exit' ? '#df97b2' : '#f8c77e');
     for (const event of map.caches) marker(event.x, event.y, event.open ? 2.5 : 4, event.open ? '#719882' : event.color);
     if (exitPoint) marker(exitPoint.x, exitPoint.y, 5, '#a5e9ae');
+    for (const enemy of enemies) {
+      if (enemy.spawn <= 0) marker(enemy.x, enemy.y, enemy.elite ? 2.7 : 1.7, '#ff967c');
+    }
     marker(player.x, player.y, 4, '#fffdec');
   }
 
-  window.VaultArt = { bake, water, prop, gate, signal, special, exit, hazards, minimap };
+  window.VaultArt = { bake, terrain, water, prop, gate, signal, special, exit, hazards, minimap };
 })();
 

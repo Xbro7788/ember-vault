@@ -7,7 +7,7 @@
   const TAU = Math.PI * 2;
   const TX = 26;
   const TY = 13;
-  const LIMIT = 46;
+  const LIMIT = 54;
   const { chapters } = window.VaultMap;
   const art = window.VaultArt;
   const touchPointer = matchMedia('(any-pointer: coarse)');
@@ -114,6 +114,7 @@
   let W = 960;
   let H = 600;
   let zoom = 1;
+  let baseZoom = 1;
   let state = 'menu';
   let floor = 1;
   let wave = 0;
@@ -133,7 +134,6 @@
   const MAX_FPS = 120;
   const FRAME_MS = 1000 / MAX_FPS;
   let lastFrameTime = 0;
-  let spawnQueue = [];
   let waveDelay = 0;
   let pendingLevels = 0;
   let currentChoices = [];
@@ -202,8 +202,9 @@
       canvas.height = pixelsHigh;
       ctx.imageSmoothingEnabled = false;
     }
-    if (touchLike() && W > H) zoom = clamp(Math.min(W / 760, H / 390), 0.76, 1.35);
-    else zoom = clamp(Math.min(W / 760, H / 430), 1.25, 1.9);
+    if (touchLike() && W > H) baseZoom = clamp(Math.min(W / 760, H / 390), 0.76, 1.35);
+    else baseZoom = clamp(Math.min(W / 760, H / 430), 1.25, 1.9);
+    zoom = baseZoom;
     syncOrientation();
   }
 
@@ -268,15 +269,19 @@
     ui.biomeText.style.color = currentBiome().accent;
     ui.shardText.textContent = player.shards;
     ui.killText.textContent = player.kills;
+    const remaining = wavePending();
     ui.waveText.textContent = exitPortal ? '前往下层入口' : bossDefeated ? '下层入口正在开启' : currentRoom
       ? currentRoom.type === 'boss' ? currentRoom.name : currentRoom.timer
-        ? `${currentRoom.name} · ${Math.ceil(currentRoom.timer.remaining)} 秒` : `${currentRoom.name} · 第 ${Math.max(1, wave)}/${currentRoom.waveCount} 波`
+        ? `${currentRoom.name} · ${Math.ceil(currentRoom.timer.remaining)} 秒`
+        : wave === 0 ? `${currentRoom.name} · 共 ${currentRoom.waveCount} 波`
+          : remaining ? `第 ${wave}/${currentRoom.waveCount} 波 · 剩余 ${remaining}`
+            : wave < currentRoom.waveCount ? `第 ${wave + 1}/${currentRoom.waveCount} 波准备中` : '战斗结束 · 开门中'
       : layout.guard.cleared ? `前往${layout.endGate.room.name}` : `探索下一间 · 已清理 ${roomsCleared} 间`;
     ui.waveDots.forEach((dot, i) => {
       const fighting = currentRoom && currentRoom.type !== 'boss' && !currentRoom.timer;
       dot.hidden = !fighting || i >= currentRoom.waveCount;
-      dot.classList.toggle('active', Boolean(fighting && i === Math.max(0, wave - 1)));
-      dot.classList.toggle('done', fighting && i < wave - 1);
+      dot.classList.toggle('active', Boolean(fighting && i === wave - 1 && remaining));
+      dot.classList.toggle('done', Boolean(fighting && (i < wave - 1 || (i === wave - 1 && !remaining))));
     });
     const weaponButton = $('weaponBtn');
     weaponButton.textContent = equipped().name;
@@ -345,7 +350,6 @@
     particles = [];
     floatTexts = [];
     spawns = [];
-    spawnQueue = [];
     hazards = [];
     mapEffects = [];
     toastTimer = 0;
@@ -398,12 +402,11 @@
       const dy = Math.sign(room.cy - door.y);
       spawns.push({ x: room.cx + dx * 2.1, y: room.cy + dy * 2.1, type: 'boss', t: 1.1, max: 1.1 });
       toast(`${currentBoss().name}苏醒了`);
-    } else if (room.event?.type === 'survival' || room.mode?.id === 'hold') {
-      const trial = room.event?.type === 'survival';
-      room.timer = { remaining: trial ? 15 : 8, pulse: 0.65, pulses: 0, color: room.event?.color ?? currentBiome().accent };
-      toast(trial ? '熔钟已启动 · 躲开熔印，坚持 15 秒' : '警戒室 · 躲开横扫，坚持 8 秒');
+    } else if (room.event?.type === 'survival') {
+      room.timer = { remaining: 15, pulse: 0.65, pulses: 0, color: room.event.color };
+      toast('熔钟已启动 · 躲开熔印，坚持 15 秒');
     } else if (room.mode?.id === 'duel') {
-      toast('精英室 · 击败守门精英');
+      toast(`精英室 · 第 ${room.waveCount} 波精英登场`);
     } else if (room.mode?.id === 'crossfire') {
       room.pulse = 1.45;
       room.pulses = 0;
@@ -472,32 +475,61 @@
       !layout.doors.some((door) => isDoorBlocked(door) && segmentDist2(...doorEnds(door), x, y) < radius * radius);
   }
 
+  function wavePending() {
+    return spawns.length + enemies.length;
+  }
+
   function beginWave() {
     const room = currentRoom;
     const rng = room.rng;
     wave++;
-    const duel = room.mode?.id === 'duel';
-    const crossfire = room.mode?.id === 'crossfire';
-    const count = duel ? 3 : room.event?.type === 'ambush' ? 5 : crossfire ? 5 : Math.min(13, 2 + floor + wave + Math.floor(rng() * 4));
+    const mode = room.mode?.id;
+    const duel = mode === 'duel';
+    const crossfire = mode === 'crossfire';
+    const ambush = room.event?.type === 'ambush';
+    const last = wave === room.waveCount;
+    const wide = room.rx + room.ry >= 16;
+    const count = duel ? (last ? 6 : 4 + wave) : ambush ? 6 + wave : crossfire ? 6 + Number(wide) + Number(last) :
+      Math.min(13, 5 + Math.min(3, Math.floor((floor - 1) / 3)) + Math.min(3, wave - 1) + Number(wide) + Math.floor(rng() * 2));
     const themed = ['sporeling', 'cinder', 'iceguard', 'riftling'][(floor - 1) % chapters.length];
-    const pools = [
-      ['slime', 'wraith', 'spider', themed],
-      ['archer', 'sentry', 'slime', themed],
-      ['brute', 'charger', 'wisp', themed],
-      ['bomber', 'stalker', 'summoner', themed],
-      ['shaman', 'iceguard', 'archer', themed]
-    ];
-    const pool = crossfire ? ['sentry', 'archer', themed] : pools[(room.encounter + wave - 1) % pools.length];
-    const pattern = Math.floor(rng() * 4);
-    spawnQueue = Array.from({ length: count }, (_, i) => ({
-      t: pattern === 0 ? i * 0.16 : pattern === 1 ? Math.floor(i / 3) * 0.74 : i * 0.32,
-      type: i === count - 1 && duel ? 'brute' :
-        room.event?.type === 'ambush' && i === count - 1 ? 'charger' : pool[Math.floor(rng() * pool.length)],
-      rank: i === count - 1 && (room.type === 'special' || wave === room.waveCount) ? 'elite' :
-        i === count - 2 || rng() < 0.14 ? 'empowered' : 'normal',
-      ...edgePosition(room, pattern === 0 ? i % 4 : (pattern + Math.floor(i / 2)) % 4)
-    }));
+    const melee = ['slime', 'wraith', 'spider', 'charger', 'stalker'];
+    const range = ['archer', 'sentry', 'wisp'];
+    const support = ['shaman', 'iceguard', 'summoner'];
+    const offset = room.encounter + wave - 1;
+    const firstSide = Math.floor(rng() * 4);
+    const formation = Math.floor(rng() * 3);
+    const points = [];
+    for (let i = 0; i < count; i++) {
+      let type = melee[(offset + i) % melee.length];
+      if (i === 0 || i === 4) type = themed;
+      else if ((crossfire && i % 2 === 1) || i % 4 === 1) type = range[(offset + i) % range.length];
+      else if (i === count - 2 && floor >= 3 && wave > 1) type = support[offset % support.length];
+      const elite = last && i === count - 1 && (duel || ambush || floor >= 3);
+      if (elite && duel) type = 'brute';
+      if (elite && ambush) type = 'charger';
+      const rank = elite ? 'elite' : i === count - 2 || (wave > 1 && i === 1) ? 'empowered' : 'normal';
+      const side = (firstSide + (formation === 0 ? i : formation === 1 ? (i % 2) * 2 : Math.floor(i / 2))) % 4;
+      const point = wavePosition(room, side, points);
+      points.push(point);
+      const secondGroup = i >= Math.ceil(count * 0.67);
+      spawns.push({ ...point, type, rank, t: 0.58 + (secondGroup ? 0.63 : 0) + i % 3 * 0.055, max: 0.58 });
+    }
+    if (mode === 'hold' && wave > 1) roomLane(wave, '#e9b780', 10 + floor, 1.05);
+    if (crossfire) room.pulse = 1.2;
     updateHUD();
+  }
+
+  function wavePosition(room, side, reserved) {
+    let best, score = -Infinity;
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const point = edgePosition(room, (side + Math.floor(attempt / 5)) % 4);
+      if (!canStandAt(point.x, point.y, 0.59)) continue;
+      const safe = Math.min(3.6, Math.sqrt(dist2(point, player)));
+      const spacing = reserved.reduce((distance, other) => Math.min(distance, Math.sqrt(dist2(point, other))), 3.6);
+      const rating = Math.min(safe - 0.9, spacing);
+      if (rating > score) { score = rating; best = point; }
+    }
+    return best ?? { x: room.cx, y: room.cy };
   }
 
   function edgePosition(room, side) {
@@ -508,7 +540,7 @@
     return { x: room.cx + x, y: room.cy + y };
   }
 
-  function spawnEnemy(type, x, y, rank = 'normal') {
+  function spawnEnemy(type, x, y, rank = 'normal', owner) {
     const elite = rank === 'elite';
     const empowered = rank === 'empowered';
     const scale = 1 + (floor - 1) * 0.15;
@@ -542,7 +574,7 @@
     x = spawnPoint.x;
     y = spawnPoint.y;
     enemies.push({
-      type, x, y, hp, maxHp: hp, speed: base.speed * (1 + (floor - 1) * 0.012) * (eliteKind === 'swift' ? 1.2 : empowered ? 1.16 : 1),
+      type, x, y, owner, hp, maxHp: hp, speed: base.speed * (1 + (floor - 1) * 0.012) * (eliteKind === 'swift' ? 1.2 : empowered ? 1.16 : 1),
       damage: base.damage * (1 + (floor - 1) * 0.08) * (elite ? 1.35 : empowered ? 1.2 : 1), r: base.r + (elite ? 0.1 : empowered ? 0.05 : 0), xp: Math.round(base.xp * (elite ? 3 : empowered ? 1.5 : 1)),
       phase: rand(0, TAU), hitFlash: 0, slow: 0, shootCd: rand(0.8, 1.8), bladeCd: 0,
       facing: 1, attackAnim: 0, teleportFlash: 0,
@@ -918,29 +950,36 @@
   }
 
   function updateSpawns(dt) {
-    for (let i = spawnQueue.length - 1; i >= 0; i--) {
-      spawnQueue[i].t -= dt;
-      if (spawnQueue[i].t <= 0) {
-        const s = spawnQueue[i];
-        spawns.push({ ...s, t: 0.7, max: 0.7 });
-        spawnQueue.splice(i, 1);
-      }
-    }
     for (let i = spawns.length - 1; i >= 0; i--) {
       const s = spawns[i];
       s.t -= dt;
       if (s.t <= 0) {
-        spawnEnemy(s.type, s.x, s.y, s.rank);
-        burst(s.x, s.y, '#7f5aa6', 8, 65);
+        if (!s.owner || s.owner.hp > 0) {
+          spawnEnemy(s.type, s.x, s.y, s.rank, s.owner);
+          burst(s.x, s.y, '#7f5aa6', 8, 65);
+        }
         spawns.splice(i, 1);
       }
     }
   }
 
+  function summonMinion(owner, type) {
+    if (enemies.length + spawns.length >= 16) return false;
+    const count = enemies.filter(enemy => enemy.owner === owner).length + spawns.filter(spawn => spawn.owner === owner).length;
+    if (count >= 2) return false;
+    const point = inArena({ x: owner.x + rand(-1.35, 1.35), y: owner.y + rand(-1.35, 1.35) }, 0.72);
+    if (!canStandAt(point.x, point.y, 0.45) || dist2(point, player) < 1.2 ** 2) return false;
+    spawns.push({ ...point, owner, type, t: 0.55, max: 0.55 });
+    return true;
+  }
+
   function updateEnemies(dt) {
-    for (const e of enemies) {
+    for (const e of [...enemies]) {
       if (e.hp <= 0) continue;
-      e.spawn = Math.max(0, e.spawn - dt);
+      if (e.spawn > 0) {
+        e.spawn = Math.max(0, e.spawn - dt);
+        continue;
+      }
       e.hitFlash = Math.max(0, e.hitFlash - dt);
       e.slow = Math.max(0, e.slow - dt);
       e.attackAnim = Math.max(0, (e.attackAnim || 0) - dt);
@@ -1197,8 +1236,7 @@
           e.summonCd = 3.4;
           e.attackAnim = 0.4;
         }
-        if (e.specialCd <= 0 && enemies.length < 36) {
-          spawnEnemy('wisp', clamp(e.x + rand(-1, 1), -LIMIT + 0.5, LIMIT - 0.5), clamp(e.y + rand(-1, 1), -LIMIT + 0.5, LIMIT - 0.5));
+        if (e.specialCd <= 0 && summonMinion(e, 'wisp')) {
           burst(e.x, e.y, '#8ce59d', 14, 90);
           e.specialCd = 6;
         }
@@ -1212,9 +1250,7 @@
           e.shootCd = 2;
           e.attackAnim = 0.32;
         }
-        if (e.summonCd <= 0 && enemies.length < 42) {
-          const minion = pick(['spider', 'wraith']);
-          spawnEnemy(minion, clamp(e.x + rand(-1, 1), -LIMIT + 0.5, LIMIT - 0.5), clamp(e.y + rand(-1, 1), -LIMIT + 0.5, LIMIT - 0.5));
+        if (e.summonCd <= 0 && summonMinion(e, pick(['spider', 'wraith']))) {
           burst(e.x, e.y, '#a979e8', 12, 90);
           e.summonCd = e.elite ? 3.2 : 4.5;
         }
@@ -1488,7 +1524,7 @@
   }
 
   function damageEnemy(e, amount, crit) {
-    if (e.hp <= 0) return;
+    if (e.hp <= 0 || e.spawn > 0) return;
     if (e.shield > 0) {
       const absorbed = Math.min(e.shield, amount);
       e.shield -= absorbed;
@@ -1509,6 +1545,15 @@
     const index = enemies.indexOf(e);
     if (index === -1) return;
     enemies.splice(index, 1);
+    if (e.type === 'summoner' || e.type === 'shaman') {
+      for (const minion of enemies) {
+        if (minion.owner !== e) continue;
+        minion.hp = 0;
+        burst(minion.x, minion.y, '#a98dcc', 8, 75);
+      }
+      enemies = enemies.filter(minion => minion.owner !== e);
+      spawns = spawns.filter(spawn => spawn.owner !== e);
+    }
     fadingActors.push({ e, remaining: e.type === 'boss' ? 0.72 : 0.22, max: e.type === 'boss' ? 0.72 : 0.22 });
     player.kills++;
     const shards = e.type === 'boss' ? 60 : e.elite ? 18 : e.rank === 'empowered' ? 4 : e.type === 'brute' ? 4 : e.type === 'archer' ? 3 : 1;
@@ -1523,7 +1568,6 @@
       hazards = [];
       enemyBullets = [];
       bossDeathTimer = 1.5;
-      spawnQueue = [];
       spawns = [];
       for (const other of [...enemies]) {
         player.kills++;
@@ -1693,11 +1737,11 @@
     updateHUD();
   }
 
-  function roomLane(index, color, damage) {
+  function roomLane(index, color, damage, delay = 0.82) {
     const axis = index % 2 ? 'x' : 'y';
     const start = inArena({ ...player, [axis]: player[axis] - 18 });
     const end = inArena({ ...player, [axis]: player[axis] + 18 });
-    lineWarning(start, end, 0.66, 0.82, color, damage);
+    lineWarning(start, end, 0.66, delay, color, damage);
   }
 
   function updateWave(dt) {
@@ -1710,7 +1754,6 @@
         for (const enemy of enemies) burst(enemy.x, enemy.y, timer.color, 10, 95);
         enemies = [];
         spawns = [];
-        spawnQueue = [];
         clearCurrentRoom();
         return;
       }
@@ -1718,8 +1761,7 @@
       if (timer.pulse <= 0) {
         timer.pulse = timer.remaining > 6 ? 2.05 : 1.35;
         timer.pulses++;
-        if (room.mode?.id === 'hold') roomLane(timer.pulses, timer.color, 13 + floor);
-        else scheduleStrike(player, 1.1, 0.78, timer.color, 13 + floor);
+        scheduleStrike(player, 1.1, 0.78, timer.color, 13 + floor);
         const point = edgePosition(room, timer.pulses % 4);
         if (timer.pulses % 2 === 0 && enemies.length < 7) {
           spawns.push({ ...point, type: timer.pulses % 4 === 0 ? 'cinder' : 'wraith', t: 0.6, max: 0.6 });
@@ -1734,7 +1776,7 @@
         roomLane(++room.pulses, '#eeb385', 10 + floor);
       }
     }
-    if (spawnQueue.length || spawns.length || enemies.length) {
+    if (wavePending()) {
       waveDelay = 0.8;
       return;
     }
@@ -1823,6 +1865,9 @@
   }
 
   function render() {
+    const roomWidth = currentRoom ? currentRoom.rx + currentRoom.ry : 0;
+    const framing = roomWidth > 15 ? Math.max(0.80, 1 - (roomWidth - 15) * 0.036) : 1;
+    zoom = lerp(zoom, baseZoom * framing, 0.066);
     ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
     const pp = project(player.x, player.y);
     const targetX = state === 'menu' ? pp.x - 95 : pp.x;
@@ -1846,7 +1891,7 @@
       bottom: camY + H / (2 * zoom) + 15
     };
     art.water(ctx, layout, worldTime, view);
-    ctx.drawImage(terrain.image, terrain.left, terrain.top);
+    art.terrain(ctx, terrain, view);
     art.hazards(ctx, hazards);
     const drawables = [];
     const visible = ({ x, y }) => {
@@ -1868,7 +1913,7 @@
     for (const event of layout.caches) {
       if (visible(event)) drawables.push({ depth: event.x + event.y, draw: () => art.special(ctx, event, layout.chapter, worldTime) });
     }
-    for (const s of spawns) drawables.push({ depth: s.x + s.y, draw: () => drawSpawn(s) });
+    for (const s of spawns) if (s.t <= s.max) drawables.push({ depth: s.x + s.y, draw: () => drawSpawn(s) });
     for (const o of orbs) drawables.push({ depth: o.x + o.y, draw: () => drawOrb(o) });
     for (const { e, remaining, max } of fadingActors) {
       if (visible(e)) drawables.push({ depth: e.x + e.y, draw: () => {
@@ -1897,7 +1942,7 @@
     if (state === 'playing' && !touchPointer.matches && mouse.active) drawCrosshair();
     if (enemies.some((e) => e.type === 'boss')) drawBossBar();
     if (!ui.mapPanel.hidden && worldTime >= nextMapFrame) {
-      art.minimap(ui.minimap, layout, player, currentRoom, exitPortal);
+      art.minimap(ui.minimap, layout, player, currentRoom, exitPortal, enemies);
       nextMapFrame = worldTime + 0.1;
     }
   }

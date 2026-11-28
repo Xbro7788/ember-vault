@@ -64,7 +64,7 @@
   };
   const combatModes = [
     { id: 'waves', label: '守卫室' }, { id: 'duel', label: '精英室' },
-    { id: 'crossfire', label: '炮位' }, { id: 'hold', label: '警戒室' }
+    { id: 'crossfire', label: '炮位' }, { id: 'hold', label: '突袭室' }
   ];
   const directions = [[1,0], [0,1], [-1,0], [0,-1]];
   function neighbors(id) {
@@ -158,7 +158,7 @@
 
     function axis() {
       const coords = [0];
-      while (coords.length < 4) coords.push(coords[coords.length - 1] + int(18, 22));
+      while (coords.length < 4) coords.push(coords[coords.length - 1] + int(22, 26));
       const offset = Math.round(coords[3] / 2);
       return coords.map(value => value - offset);
     }
@@ -194,14 +194,18 @@
       const end = id === goal;
       const special = rare.get(id);
       const mode = !end && !special ? modeDeck[fights++ % modeDeck.length] : null;
+      const size = end && bossFloor ? [int(9, 10), int(9, 10)] :
+        mode ? [int(6, 9), int(6, 8)] : [int(4, 6), int(4, 6)];
+      const waveCount = !mode ? special === 'ambush' ? 2 : 1 :
+        mode.id === 'duel' ? 3 : mode.id === 'waves' && floor >= 7 && size[0] + size[1] >= 16 ? 5 :
+          floor >= 3 && (mode.id === 'waves' || mode.id === 'crossfire' || rng() < 0.5) ? 4 : 3;
       const room = {
         id, cx: x, cy: y,
-        rx: (end && bossFloor ? int(6, 7) : int(3, 6)) + 0.5,
-        ry: (end && bossFloor ? int(6, 7) : int(3, 6)) + 0.5,
+        rx: size[0] + 0.5, ry: size[1] + 0.5,
         type: end ? bossFloor ? 'boss' : 'exit' : special ? 'special' : 'combat',
         name: end ? bossFloor ? chapter.boss : '下层入口' : special ? specials[special].name : mode.label,
         mode,
-        waveCount: mode?.id === 'waves' ? int(1, 2) : mode?.id === 'crossfire' ? 2 : 1,
+        waveCount,
         rng: random(int(0, 2147483647)), encounter: int(0, 4),
         style: int(0, 3), cleared: false
       };
@@ -249,7 +253,9 @@
     for (const room of rooms) {
       if (room.type !== 'combat' || room.mode.id === 'duel' || rng() > 0.56) continue;
       const sign = rng() < 0.5 ? -1 : 1;
-      for (const [dx, dy] of [[2, 1.65 * sign], [-2, -1.65 * sign]]) {
+      const spacingX = room.rx >= 8 ? 3.25 : 2.55;
+      const spacingY = room.ry >= 7 ? 2.6 : 1.8;
+      for (const [dx, dy] of [[spacingX, spacingY * sign], [-spacingX, -spacingY * sign]]) {
         const cover = { x: room.cx + dx, y: room.cy + dy, r: 0.53, kind: 'cover' };
         covers.push(cover);
         props.push(cover);
