@@ -33,64 +33,63 @@ function reachable(map, closed = []) {
   return seen;
 }
 
-test('seeded floors vary but keep every room reachable and each battle door isolated', () => {
-  const roomLayouts = new Set();
-  const eventTypes = new Set();
-  const routeEvents = new Set();
-  const waveCounts = new Set();
-  const objectives = new Set();
-  const topology = new Map();
-  for (let floor = 1; floor <= 4; floor++) {
-    for (let seed = 0; seed < 250; seed++) {
+test('generated layouts vary, event rooms stay rare and doors cannot be bypassed', () => {
+  const types = new Set(), routes = new Set(), layouts = new Set(), modes = new Set();
+  let rareFloors = 0, lootFloors = 0, total = 0;
+  for (let floor = 1; floor <= 6; floor++) {
+    for (let seed = 0; seed < 170; seed++) {
       const map = create(floor, seed);
       const available = reachable(map);
       assert.equal(available.size, map.tiles.size, `floor ${floor}, seed ${seed}`);
+      const end = map.endGate.room;
+      assert.equal(end.type, floor % 3 === 0 ? 'boss' : 'exit');
+      assert.equal(map.guard.type, 'combat');
+      assert.equal(map.edges.filter(edge => edge.includes(end.id)).length, 1);
+      assert.ok(map.edges.some(edge => edge.includes(end.id) && edge.includes(map.guard.id)));
+      const combat = map.rooms.filter(room => room.type === 'combat');
+      if (map.routeName === '短廊') assert.ok(combat.length <= 3);
+      if (map.routeName === '深巷') assert.ok(combat.length >= 5);
+      if (map.routeName === '回环') assert.ok(map.edges.length > map.rooms.length);
+      routes.add(map.routeName);
+      layouts.add(JSON.stringify(map.edges));
       for (const room of map.rooms) {
         assert.equal(map.tiles.get(key(room.cx, room.cy)).room, room);
-        if (room.type === 'seal') {
-          waveCounts.add(room.waveCount);
-          objectives.add(room.mode.id);
-        }
-      }
-      for (const room of map.rooms) {
         const gates = map.doors.filter(gate => gate.room === room);
+        if (room.mode) modes.add(room.mode.id);
         if (!gates.length) continue;
-        const availableWithGates = reachable(map, gates);
-        assert.ok(!availableWithGates.has(key(room.cx, room.cy)), `gate bypass in floor ${floor}, seed ${seed}, room ${room.id}`);
-        if (room.type === 'boss') {
+        const limited = reachable(map, gates);
+        assert.ok(!limited.has(key(room.cx, room.cy)), `gate bypass at ${floor}/${seed}/${room.id}`);
+        if (room === end) {
           assert.equal(gates.length, 1);
-          for (const other of map.rooms.filter(item => item !== room)) {
-            assert.ok(availableWithGates.has(key(other.cx, other.cy)), `boss gate traps room ${other.id}, floor ${floor}, seed ${seed}`);
+          for (const other of map.rooms.filter(item => item !== end)) {
+            assert.ok(limited.has(key(other.cx, other.cy)), 'end gate blocks a different room');
           }
         }
       }
       for (const prop of map.props) {
         if (prop.kind === 'tree' || prop.kind === 'crystal') assert.ok(!map.has(prop.x, prop.y));
       }
-      roomLayouts.add(JSON.stringify(map.rooms.map(({ cx, cy, rx, ry }) => [cx, cy, rx, ry])));
-      assert.equal(new Set(map.rooms.filter(room => room.type === 'seal').map(room => room.mode.id)).size, 2);
-      assert.ok(map.caches.length >= 3 && map.caches.length <= 5);
-      assert.equal(new Set(map.caches.map(event => event.type)).size, map.caches.length);
+      for (const cover of map.covers) assert.equal(map.tiles.get(key(Math.round(cover.x), Math.round(cover.y))).room.type, 'combat');
+      const rare = map.caches.filter(event => !['armory', 'chest'].includes(event.type));
+      assert.ok(rare.length <= 1);
+      assert.equal(Boolean(rare.length), map.rare);
+      rareFloors += Number(map.rare);
+      lootFloors += Number(map.caches.length > rare.length);
+      total++;
       for (const event of map.caches) {
-        eventTypes.add(event.type);
+        types.add(event.type);
         for (const pad of event.pads || []) assert.equal(map.tiles.get(key(pad.x, pad.y)).room, event.room);
       }
-      assert.ok(map.eventsOnRoute.length <= 2);
-      for (const event of map.eventsOnRoute) {
-        routeEvents.add(event.type);
-        assert.ok(map.tiles.get(key(event.x, event.y)).kind.startsWith('bridge'));
-      }
-      topology.set(map.routeName, JSON.stringify(map.edges));
     }
   }
-  assert.ok(roomLayouts.size >= 950);
-  assert.deepEqual([...waveCounts].sort(), [1, 2, 3]);
-  assert.deepEqual([...objectives].sort(), ['crossfire', 'duel', 'hold', 'waves']);
-  assert.equal(topology.size, 5);
-  assert.equal(new Set(topology.values()).size, 5);
+  assert.ok(layouts.size > 800);
+  assert.equal(routes.size, 4);
+  assert.deepEqual([...modes].sort(), ['crossfire', 'duel', 'hold', 'waves']);
+  assert.deepEqual([...types].sort(), ['ambush', 'armory', 'bargain', 'chest', 'relay', 'salvage', 'shrine', 'survival']);
+  assert.ok(rareFloors / total > 0.13 && rareFloors / total < 0.24);
+  assert.ok(lootFloors > rareFloors * 2);
   const first = create(1, 47);
   assert.notEqual(create(2, 47, first.routeName).routeName, first.routeName);
-  assert.deepEqual([...eventTypes].sort(), ['ambush', 'armory', 'bargain', 'chest', 'relay', 'salvage', 'shrine', 'survival']);
-  assert.deepEqual([...routeEvents].sort(), ['spark', 'trap']);
+  for (let seed = 0; seed < 20; seed++) assert.equal(create(2, seed, undefined, false).rare, false);
   assert.deepEqual([...create(2, 301).tiles.keys()], [...create(2, 301).tiles.keys()]);
 });

@@ -14,7 +14,7 @@
       stone: ['#64756a', '#7f8b78', '#afb099', '#475951', '#314641'],
       ground: ['#486448', '#5d7953', '#72905f', '#29473b'],
       plant: ['#386448', '#699349', '#9bb65c'], metal: ['#b98752', '#e7c783'], wood: ['#493a2e', '#8a694a', '#ac8d62'],
-      seals: ['风蚀钟台', '回水泵房'], boss: '沉钟庭'
+      boss: '沉钟庭'
     },
     {
       name: '赤砂输炉', en: 'COPPERFALL FOUNDRY', accent: '#ffd092', fog: '#482c2b',
@@ -22,7 +22,7 @@
       stone: ['#806054', '#a4765d', '#d2a47b', '#65413c', '#3f2930'],
       ground: ['#684144', '#92594a', '#b87b51', '#4a3035'],
       plant: ['#75494b', '#b26950', '#e9a25d'], metal: ['#a95f46', '#f2b672'], wood: ['#563735', '#92604c', '#bd8864'],
-      seals: ['冷却间', '铸模工坊'], boss: '铜日炉心'
+      boss: '铜日炉心'
     },
     {
       name: '雪脊观测站', en: 'RIMEGLASS OBSERVATORY', accent: '#b2f2f6', fog: '#253b54',
@@ -30,7 +30,7 @@
       stone: ['#718997', '#94aeb4', '#d8e1d9', '#586e7d', '#354759'],
       ground: ['#708488', '#9babaf', '#c2d0cc', '#546e7a'],
       plant: ['#416575', '#63919e', '#a5d1d6'], metal: ['#62a6b2', '#d4f0ed'], wood: ['#474a53', '#627884', '#a0b9be'],
-      seals: ['冰镜庭', '测风台'], boss: '极星穹台'
+      boss: '极星穹台'
     },
     {
       name: '暮辉棱井', en: 'DUSKGLASS VAULT', accent: '#f1c7ff', fog: '#342a4a',
@@ -38,7 +38,7 @@
       stone: ['#756081', '#9a7d9e', '#ccb0c3', '#51425f', '#372d49'],
       ground: ['#5a496a', '#765e86', '#9276a0', '#4a3a5a'],
       plant: ['#675082', '#9b70ab', '#d6a0dc'], metal: ['#a0778c', '#fae0a9'], wood: ['#423348', '#695375', '#a384ab'],
-      seals: ['月影井', '折光坛'], boss: '暮轮中庭'
+      boss: '暮轮中庭'
     }
   ];
 
@@ -62,55 +62,114 @@
     bargain: { name: '行商灯庭', color: '#f7d689', hint: '靠近交换 · 12 余烬' },
     salvage: { name: '散落的补给', color: '#8fe8cf', hint: '找齐三份补给' }
   };
-  const sealModes = [
-    { id: 'waves', label: '连战' }, { id: 'duel', label: '决斗' },
-    { id: 'crossfire', label: '火线' }, { id: 'hold', label: '坚守' }
+  const combatModes = [
+    { id: 'waves', label: '守卫室' }, { id: 'duel', label: '精英室' },
+    { id: 'crossfire', label: '炮位' }, { id: 'hold', label: '警戒室' }
   ];
-  const routes = [
-    { name: '回折长廊', start: 6, boss: 2, edges: [[6,7],[7,8],[8,5],[5,4],[4,3],[3,0],[0,1],[1,2]] },
-    { name: '双路汇流', start: 7, boss: 0, edges: [[7,6],[6,3],[3,4],[4,5],[5,8],[8,7],[5,2],[4,1],[1,0]] },
-    { name: '环岛回廊', start: 6, boss: 4, edges: [[6,7],[7,8],[8,5],[5,2],[2,1],[1,0],[0,3],[3,6],[1,4]] },
-    { name: '三岔栈道', start: 4, boss: 2, edges: [[4,1],[1,2],[1,0],[4,3],[3,6],[4,7],[7,8]] },
-    { name: '断桥内环', start: 8, boss: 0, edges: [[8,7],[7,4],[4,5],[5,8],[5,2],[2,1],[1,0],[4,3],[3,6]] }
-  ];
+  const directions = [[1,0], [0,1], [-1,0], [0,-1]];
+  function neighbors(id) {
+    const x = id % 4, y = Math.floor(id / 4);
+    return directions.map(([dx, dy]) => [x + dx, y + dy])
+      .filter(([nx, ny]) => nx >= 0 && nx < 4 && ny >= 0 && ny < 4)
+      .map(([nx, ny]) => nx + ny * 4);
+  }
 
-  function create(floor, seed = Math.floor(Math.random() * 4294967296), previousRoute) {
+  function create(floor, seed = Math.floor(Math.random() * 4294967296), previousRoute, allowRare = true) {
     const chapterIndex = (floor - 1) % chapters.length;
     const chapter = chapters[chapterIndex];
     const rng = random(seed ^ Math.imul(floor, 0x9E3779B9));
     const int = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
-    const shuffle = values => {
+    function shuffle(values) {
       const result = [...values];
       for (let i = result.length - 1; i > 0; i--) {
         const j = int(0, i);
         [result[i], result[j]] = [result[j], result[i]];
       }
       return result;
-    };
-    const available = routes.filter(route => route.name !== previousRoute);
-    const route = available[int(0, available.length - 1)];
-    const tiles = new Map(), props = [], doors = [], rooms = [];
-    const directions = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-    const rotation = int(0, 3);
-    const mirror = rng() < 0.5 ? -1 : 1;
-    const pitch = int(22, 24);
-    const positions = Array.from({ length: 9 }, (_, index) => {
-      let x = (index % 3 - 1) * mirror;
-      let y = Math.floor(index / 3) - 1;
-      for (let step = 0; step < rotation; step++) [x, y] = [-y, x];
-      return { x: x * pitch + int(-1, 1), y: y * pitch + int(-1, 1) };
-    });
-    const spawn = positions[route.start];
-    const ids = [...new Set(route.edges.flat())];
-    const remaining = shuffle(ids.filter(id => id !== route.start && id !== route.boss));
-    const sealIds = remaining.splice(0, 2);
-    const modes = shuffle(sealModes).slice(0, sealIds.length);
-    const events = shuffle([
-      ...shuffle(['chest', 'shrine', 'armory', 'bargain']).slice(0, 2),
-      ...shuffle(['ambush', 'survival', 'relay', 'salvage']).slice(0, 3)
-    ]);
+    }
+    function walk(path, count) {
+      if (path.length === count) return path;
+      for (const id of shuffle(neighbors(path[path.length - 1]))) {
+        if (path.includes(id)) continue;
+        const next = walk([...path, id], count);
+        if (next) return next;
+      }
+    }
+
+    const routes = ['短廊', '深巷', '分岔', '回环'].filter(name => name !== previousRoute);
+    let routeName = routes[int(0, routes.length - 1)];
+    const combatCount = routeName === '短廊' ? int(2, 3) : routeName === '深巷' ? int(5, 6) : int(3, 5);
+    const start = int(0, 15);
+    let path, link;
+    function findLoop(chain) {
+      const links = [];
+      chain.slice(0, -1).forEach((id, i) => {
+        for (const via of neighbors(id).filter(cell => !chain.includes(cell))) {
+          for (const other of neighbors(via)) {
+            const j = chain.indexOf(other);
+            if (j >= i + 2 && j < chain.length - 1) links.push([id, via, other]);
+          }
+        }
+      });
+      return shuffle(links)[0];
+    }
+    for (let attempt = 0; attempt < 10; attempt++) {
+      path = walk([start], combatCount + 2);
+      if (routeName !== '回环') break;
+      link = findLoop(path);
+      if (link) break;
+    }
+    if (routeName === '回环' && !link) routeName = previousRoute === '分岔' ? '深巷' : '分岔';
+    const goal = path[path.length - 1];
+    const guard = path[path.length - 2];
+    const edges = path.slice(1).map((id, index) => [path[index], id]);
+    const used = new Set(path);
+    const branchEnds = path.slice(0, -2);
+    function attach() {
+      for (const parent of shuffle(branchEnds)) {
+        const next = shuffle(neighbors(parent).filter(id => !used.has(id)))[0];
+        if (next === undefined) continue;
+        used.add(next);
+        edges.push([parent, next]);
+        return next;
+      }
+    }
+    if (link) {
+      const [before, via, after] = link;
+      used.add(via);
+      edges.push([before, via], [via, after]);
+    }
+    if (routeName === '分岔') {
+      const count = int(1, 2);
+      for (let i = 0; i < count; i++) {
+        const next = attach();
+        if (next !== undefined) branchEnds.push(next);
+      }
+    }
+    const rare = new Map();
+    if (allowRare && rng() < 0.20) {
+      const id = attach();
+      if (id !== undefined) rare.set(id, shuffle(['shrine', 'ambush', 'survival', 'relay', 'bargain', 'salvage'])[0]);
+    }
+    if (floor === 1 || rng() < 0.58) {
+      const id = attach();
+      if (id !== undefined) rare.set(id, floor === 1 || rng() < 0.44 ? 'armory' : 'chest');
+    }
+
+    function axis() {
+      const coords = [0];
+      while (coords.length < 4) coords.push(coords[coords.length - 1] + int(18, 22));
+      const offset = Math.round(coords[3] / 2);
+      return coords.map(value => value - offset);
+    }
+    const xs = axis(), ys = axis();
+    const positions = Array.from({ length: 16 }, (_, i) => ({ x: xs[i % 4], y: ys[Math.floor(i / 4)] }));
+    const tiles = new Map(), props = [], doors = [], rooms = [], covers = [];
+    const spawn = positions[start];
     const byId = new Map();
     const caches = [];
+    const bossFloor = floor % 3 === 0;
+    const modeDeck = shuffle(combatModes);
 
     function pad(cx, cy, rx, ry, kind, room) {
       for (let y = cy - ry; y <= cy + ry; y++) {
@@ -128,21 +187,21 @@
       }
     }
 
-    for (const id of ids) {
-      if (id === route.start) continue;
+    let fights = 0;
+    for (const id of used) {
+      if (id === start) continue;
       const { x, y } = positions[id];
-      const seal = sealIds.indexOf(id);
-      const boss = id === route.boss;
-      const mode = modes[seal];
-      const special = seal < 0 && !boss ? events[remaining.indexOf(id)] : null;
+      const end = id === goal;
+      const special = rare.get(id);
+      const mode = !end && !special ? modeDeck[fights++ % modeDeck.length] : null;
       const room = {
         id, cx: x, cy: y,
-        rx: (boss ? int(6, 7) : int(3, 6)) + 0.5,
-        ry: (boss ? int(6, 7) : int(3, 6)) + 0.5,
-        type: seal >= 0 ? 'seal' : boss ? 'boss' : 'special',
-        name: seal >= 0 ? chapter.seals[seal] : boss ? chapter.boss : special ? specials[special].name : '观景平台',
+        rx: (end && bossFloor ? int(6, 7) : int(3, 6)) + 0.5,
+        ry: (end && bossFloor ? int(6, 7) : int(3, 6)) + 0.5,
+        type: end ? bossFloor ? 'boss' : 'exit' : special ? 'special' : 'combat',
+        name: end ? bossFloor ? chapter.boss : '下层入口' : special ? specials[special].name : mode.label,
         mode,
-        waveCount: mode?.id === 'waves' ? int(2, 3) : mode?.id === 'crossfire' ? 2 : 1,
+        waveCount: mode?.id === 'waves' ? int(1, 2) : mode?.id === 'crossfire' ? 2 : 1,
         rng: random(int(0, 2147483647)), encounter: int(0, 4),
         style: int(0, 3), cleared: false
       };
@@ -160,17 +219,11 @@
       byId.set(id, room);
     }
 
-    let bossGate;
-    for (const [from, to] of route.edges) {
+    let endGate;
+    for (const [from, to] of edges) {
       const a = positions[from], b = positions[to];
-      const horizontal = Math.abs(a.x - b.x) > Math.abs(a.y - b.y);
-      const mid = horizontal ? Math.round((a.x + b.x) / 2) : Math.round((a.y + b.y) / 2);
-      const bendA = horizontal ? { x: mid, y: a.y } : { x: a.x, y: mid };
-      const bendB = horizontal ? { x: mid, y: b.y } : { x: b.x, y: mid };
-      const bridge = rng() < 0.63;
-      segment(a, bendA, bridge);
-      segment(bendA, bendB);
-      segment(bendB, b, bridge);
+      const horizontal = a.y === b.y;
+      segment(a, b, rng() < 0.36);
       for (const [id, point, other] of [[from, a, b], [to, b, a]]) {
         const room = byId.get(id);
         if (!room || (room.type === 'special' && !['ambush', 'survival'].includes(room.event?.type))) continue;
@@ -178,7 +231,7 @@
         const dy = horizontal ? 0 : Math.sign(other.y - point.y);
         const gate = { x: point.x + dx * room.rx, y: point.y + dy * room.ry, axis: dx ? 'y' : 'x', length: 3, room };
         doors.push(gate);
-        if (room.type === 'boss') bossGate = gate;
+        if (id === goal) endGate = gate;
         for (const side of [-1, 1]) {
           props.push({ x: gate.x + dy * side * 1.85, y: gate.y + dx * side * 1.85, kind: 'beacon' });
         }
@@ -190,6 +243,16 @@
       pad(room.cx, room.cy, Math.floor(room.rx), Math.floor(room.ry), 'arena', room);
       for (const [dx, dy] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
         props.push({ x: room.cx + dx * room.rx, y: room.cy + dy * room.ry, kind: room.type === 'boss' ? 'tower' : 'pillar' });
+      }
+    }
+
+    for (const room of rooms) {
+      if (room.type !== 'combat' || room.mode.id === 'duel' || rng() > 0.56) continue;
+      const sign = rng() < 0.5 ? -1 : 1;
+      for (const [dx, dy] of [[2, 1.65 * sign], [-2, -1.65 * sign]]) {
+        const cover = { x: room.cx + dx, y: room.cy + dy, r: 0.53, kind: 'cover' };
+        covers.push(cover);
+        props.push(cover);
       }
     }
 
@@ -222,17 +285,9 @@
     }
 
     const cells = [...tiles.values()];
-    const bridgeCells = cells.filter(({ x, y, kind }) => kind.startsWith('bridge') &&
-      (kind === 'bridgeX' ? tiles.has(key(x, y - 1)) && tiles.has(key(x, y + 1))
-        : tiles.has(key(x - 1, y)) && tiles.has(key(x + 1, y))));
-    const eventsOnRoute = [];
-    for (const tile of shuffle(bridgeCells)) {
-      if (eventsOnRoute.length >= 2) break;
-      if (eventsOnRoute.some(event => Math.hypot(event.x - tile.x, event.y - tile.y) < 9)) continue;
-      eventsOnRoute.push({ x: tile.x, y: tile.y, type: rng() < 0.55 ? 'spark' : 'trap', used: false });
-    }
     return {
-      seed, chapter, routeName: route.name, edges: route.edges, tiles, props, doors, rooms, bossGate, spawn, caches, eventsOnRoute,
+      seed, chapter, routeName, edges, tiles, props, doors, rooms, endGate, spawn, caches, covers,
+      guard: byId.get(guard), rare: [...rare.values()].some(type => type !== 'armory' && type !== 'chest'),
       banks: [...banks.values()],
       bounds: [Math.min(...cells.map(t => t.x)), Math.min(...cells.map(t => t.y)), Math.max(...cells.map(t => t.x)), Math.max(...cells.map(t => t.y))],
       has: (x, y) => tiles.has(key(Math.floor(x + 0.5), Math.floor(y + 0.5)))

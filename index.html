@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#080c16" />
   <title>余烬回廊 · Ember Vault</title>
-  <link rel="stylesheet" href="styles.css?v=1.1.0" />
+  <link rel="stylesheet" href="styles.css?v=1.2.0" />
 </head>
 <body>
   <main id="app">
@@ -21,7 +21,7 @@
         <div class="eyebrow"><i></i> 苔潮水闸 <i></i></div>
         <h1>余烬<span>回廊</span></h1>
         <p class="english-title">EMBER VAULT</p>
-        <p class="menu-desc">穿过沉没的水闸，点亮两座战斗封印。<br />走过不同的路线，探索石阵、商人和限时试炼。</p>
+        <p class="menu-desc">清理战斗房、拾取装备，找到下层入口。<br />每三层迎战一位首领。</p>
         <button id="startBtn" class="primary-btn"><span>进入水闸</span><b>↗</b></button>
         <div class="menu-controls">
           <div><kbd>WASD</kbd><span>移动</span></div>
@@ -32,7 +32,7 @@
         <p class="touch-hint">手机使用左侧摇杆移动，右侧按钮射击与冲刺</p>
       </div>
       <div class="menu-footer">
-        <a id="apkDownload" class="apk-download" href="release/ember-vault-1.1.0.apk" download>下载 Android APK</a>
+        <a id="apkDownload" class="apk-download" href="release/ember-vault-1.2.0.apk" download>下载 Android APK</a>
         <button id="updateBtn" class="auto-fire weapon" hidden>检查更新</button>
         <button id="soundBtnMenu" class="icon-btn" aria-label="切换音效">♪</button>
       </div>
@@ -48,7 +48,7 @@
           <div><span class="guide-visual fire-visual">◎</span><b>右侧射击</b><small>可长按连射</small></div>
           <div><span class="guide-visual dash-visual">»</span><b>冲刺按钮</b><small>无敌穿过弹幕</small></div>
         </div>
-        <div class="guide-tip">横穿栈桥，点亮两座战斗封印后开启首领庭院。点击「地图」查看封印、首领和特殊房间的位置。</div>
+        <div class="guide-tip">进入战斗房后门会关上，清敌后继续走。点击「地图」查看战斗房、补给和下层入口。</div>
         <button id="guideStartBtn" class="primary-btn"><span>开始战斗</span><b>→</b></button>
       </div>
     </section>
@@ -65,7 +65,7 @@
         <div class="floor-label">第 <b id="floorText">1</b> 层</div>
         <div id="biomeText" class="biome-text">苔潮水闸</div>
         <div class="wave-dots" id="waveDots"><i></i><i></i><i hidden></i></div>
-        <div id="waveText" class="wave-text">点亮战斗封印 · 0/2</div>
+        <div id="waveText" class="wave-text">探索下一间</div>
       </div>
       <div class="hud-right">
         <div class="stat-chip"><span class="shard-icon">◆</span><b id="shardText">0</b></div>
@@ -76,7 +76,7 @@
         <section id="mapPanel" class="map-panel">
           <canvas id="minimap" width="164" height="120" aria-label="当前关卡平面图"></canvas>
           <div class="map-legend">
-            <span><i class="map-seal"></i>封印</span><span><i class="map-boss"></i>首领</span><span><i class="map-cache"></i>事件房</span>
+            <span><i class="map-seal"></i>战斗</span><span><i class="map-boss"></i>出口</span><span><i class="map-cache"></i>补给／事件</span>
           </div>
         </section>
         <button id="mapButton" class="map-button" aria-controls="mapPanel" aria-expanded="true">地图 <kbd>M</kbd></button>
@@ -111,7 +111,7 @@
         <h2>回廊已净化</h2>
         <div class="floor-reward"><span>✦</span><div><b>火焰恢复</b><small>生命恢复 30%，余烬 +25</small></div></div>
         <button id="nextFloorBtn" class="primary-btn"><span>继续深入</span><b>↓</b></button>
-        <p class="key-hint">下一层有新的路线和战斗封印。</p>
+        <p class="key-hint">下一层有新的路线与守卫。</p>
       </div>
     </section>
 
@@ -147,9 +147,9 @@
     <h2>请横屏游玩</h2>
     <p>将手机横过来即可继续。</p>
   </section>
-  <script src="map.js?v=1.1.0"></script>
-  <script src="map-art.js?v=1.1.0"></script>
-  <script src="actors.js?v=1.1.0"></script>
-  <script src="game.js?v=1.1.0"></script>
+  <script src="map.js?v=1.2.0"></script>
+  <script src="map-art.js?v=1.2.0"></script>
+  <script src="actors.js?v=1.2.0"></script>
+  <script src="game.js?v=1.2.0"></script>
 </body>
 </html>

@@ -79,7 +79,11 @@
   function prop(ctx, p, chapter) {
     const { x, y, kind, z = 0 } = p;
     const { stone, wood } = chapter;
-    if (kind === 'tree') {
+    if (kind === 'cover') {
+      shadow(ctx, x, y, z, 0.6);
+      block(ctx, x - 0.42, y - 0.42, 0.84, 0.84, z, 13, [stone[1], stone[3], stone[4]]);
+      block(ctx, x - 0.29, y - 0.29, 0.58, 0.58, z + 13, 4, [stone[2], stone[0], stone[3]]);
+    } else if (kind === 'tree') {
       tree(ctx, x, y, z, chapter);
     } else if (kind === 'tower' || kind === 'beacon' || kind === 'pillar') {
       shadow(ctx, x, y, z, 0.65);
@@ -261,7 +265,7 @@
     ctx.restore();
   }
 
-  function gate(ctx, door, chapter, blocked, seals, time) {
+  function gate(ctx, door, chapter, blocked, time) {
     const [px, py] = xy(door.x, door.y);
     const alongX = door.axis === 'x';
     const color = door.room.cleared ? '#a5e9ae' : blocked ? '#ffd18c' : chapter.accent;
@@ -278,7 +282,9 @@
         block(ctx, x - 0.045, y - 0.045, 0.09, 0.09, 0, 24, [color, '#f5b568', '#a4765d']);
       }
     }
-    const detail = door.room.cleared ? (door.room.type === 'seal' ? '已点亮' : '已完成') : door.room.type === 'boss' ? (seals < 2 ? `封印 ${seals}/2` : blocked ? '战斗中' : '入口已开放') : (blocked ? '战斗中' : door.room.type === 'special' ? '可选挑战' : `${door.room.mode.label}封印`);
+    const end = door.room.type === 'exit' || door.room.type === 'boss';
+    const detail = door.room.cleared ? '' : end ? blocked ? '清理前一间' : '已开放' :
+      blocked ? '战斗中' : door.room.type === 'special' ? '可选挑战' : '';
     label(ctx, px, py - 42, door.room.name, detail, color);
   }
 
@@ -360,14 +366,6 @@
     label(ctx, px, py - 54, '下层入口', '靠近或点击', chapter.accent);
   }
 
-  function routeEvent(ctx, event, time) {
-    const [x, y] = xy(event.x, event.y);
-    const lift = 8 + Math.sin(time * 4) * 2.5;
-    const color = event.type === 'spark' ? '#a9efce' : '#ecaa73';
-    poly(ctx, [[x, y - lift - 6], [x + 5, y - lift], [x, y - lift + 6], [x - 5, y - lift]], color, '#213037');
-    surface(ctx, event.x - 0.26, event.y - 0.26, 0.52, 0.52, 0.2, color + '55');
-  }
-
   function hazards(ctx, items) {
     for (const item of items) {
       const [x, y] = xy(item.x, item.y);
@@ -421,12 +419,12 @@
       const px = originX + x * scale, py = originY + y * scale;
       poly(ctx, [[px, py - radius], [px + radius, py], [px, py + radius], [px - radius, py]], color, '#0e1e24');
     }
-    for (const room of map.rooms) if (room.type !== 'special') marker(room.cx, room.cy, 5, room.cleared ? '#a5e9ae' : room.type === 'boss' ? '#df97b2' : '#f8c77e');
+    for (const room of map.rooms) if (room.type !== 'special') marker(room.cx, room.cy, 5, room.cleared ? '#a5e9ae' : room.type === 'boss' || room.type === 'exit' ? '#df97b2' : '#f8c77e');
     for (const event of map.caches) marker(event.x, event.y, event.open ? 2.5 : 4, event.open ? '#719882' : event.color);
     if (exitPoint) marker(exitPoint.x, exitPoint.y, 5, '#a5e9ae');
     marker(player.x, player.y, 4, '#fffdec');
   }
 
-  window.VaultArt = { bake, water, prop, gate, signal, special, routeEvent, exit, hazards, minimap };
+  window.VaultArt = { bake, water, prop, gate, signal, special, exit, hazards, minimap };
 })();
 

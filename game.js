@@ -59,7 +59,7 @@
   ];
 
   const currentBiome = () => chapters[(floor - 1) % chapters.length];
-  const currentBoss = () => BOSSES[(floor - 1) % BOSSES.length];
+  const currentBoss = () => BOSSES[(Math.ceil(floor / 3) - 1) % BOSSES.length];
 
   class Sound {
     constructor() {
@@ -166,7 +166,8 @@
   let recentRoute;
   let terrain;
   let currentRoom = null;
-  let seals = 0;
+  let roomsCleared = 0;
+  let lastRareFloor = -2;
   let nextMapFrame = 0;
   let lastLockedHint = -10;
   let hazards = [];
@@ -194,9 +195,11 @@
     const bounds = ui.app.getBoundingClientRect();
     W = Math.max(1, Math.round(bounds.width));
     H = Math.max(1, Math.round(bounds.height));
-    if (canvas.width !== W || canvas.height !== H) {
-      canvas.width = W;
-      canvas.height = H;
+    const pixelsWide = Math.max(1, Math.round(W * 0.67));
+    const pixelsHigh = Math.max(1, Math.round(H * 0.67));
+    if (canvas.width !== pixelsWide || canvas.height !== pixelsHigh) {
+      canvas.width = pixelsWide;
+      canvas.height = pixelsHigh;
       ctx.imageSmoothingEnabled = false;
     }
     if (touchLike() && W > H) zoom = clamp(Math.min(W / 760, H / 390), 0.76, 1.35);
@@ -268,12 +271,12 @@
     ui.waveText.textContent = exitPortal ? '前往下层入口' : bossDefeated ? '下层入口正在开启' : currentRoom
       ? currentRoom.type === 'boss' ? currentRoom.name : currentRoom.timer
         ? `${currentRoom.name} · ${Math.ceil(currentRoom.timer.remaining)} 秒` : `${currentRoom.name} · 第 ${Math.max(1, wave)}/${currentRoom.waveCount} 波`
-      : seals === 2 ? `前往${layout.bossGate.room.name}` : `点亮战斗封印 · ${seals}/2`;
+      : layout.guard.cleared ? `前往${layout.endGate.room.name}` : `探索下一间 · 已清理 ${roomsCleared} 间`;
     ui.waveDots.forEach((dot, i) => {
       const fighting = currentRoom && currentRoom.type !== 'boss' && !currentRoom.timer;
-      dot.hidden = Boolean(currentRoom?.timer) || i >= (fighting ? currentRoom.waveCount : 2);
+      dot.hidden = !fighting || i >= currentRoom.waveCount;
       dot.classList.toggle('active', Boolean(fighting && i === Math.max(0, wave - 1)));
-      dot.classList.toggle('done', fighting ? i < wave - 1 : i < seals);
+      dot.classList.toggle('done', fighting && i < wave - 1);
     });
     const weaponButton = $('weaponBtn');
     weaponButton.textContent = equipped().name;
@@ -290,6 +293,7 @@
     resetInputs();
     player = createPlayer();
     floor = 1;
+    lastRareFloor = -2;
     runTime = 0;
     pendingLevels = 0;
     autoFire = true;
@@ -299,7 +303,7 @@
     showScreen(showGuide ? 'mobileGuide' : 'playing');
     setupFloor();
     if (showGuide) return;
-    toast('沿栈桥深入 · 点亮两座战斗封印');
+    toast('进入战斗房 · 清敌后打开出口');
   }
 
   function beginFromGuide() {
@@ -329,7 +333,7 @@
   function setupFloor() {
     wave = 0;
     currentRoom = null;
-    seals = 0;
+    roomsCleared = 0;
     bossDefeated = false;
     bossDeathTimer = 0;
     exitPortal = null;
@@ -360,7 +364,8 @@
   }
 
   function loadMap() {
-    layout = window.VaultMap.create(floor, undefined, recentRoute);
+    layout = window.VaultMap.create(floor, undefined, recentRoute, floor - lastRareFloor > 1);
+    if (layout.rare && state !== 'menu') lastRareFloor = floor;
     recentRoute = layout.routeName;
     terrain = art.bake(layout);
     player.x = layout.spawn.x;
@@ -388,21 +393,21 @@
     bullets = [];
     enemyBullets = [];
     if (room.type === 'boss') {
-      const door = layout.bossGate;
+      const door = layout.endGate;
       const dx = Math.sign(room.cx - door.x);
       const dy = Math.sign(room.cy - door.y);
       spawns.push({ x: room.cx + dx * 2.1, y: room.cy + dy * 2.1, type: 'boss', t: 1.1, max: 1.1 });
       toast(`${currentBoss().name}苏醒了`);
     } else if (room.event?.type === 'survival' || room.mode?.id === 'hold') {
       const trial = room.event?.type === 'survival';
-      room.timer = { remaining: trial ? 15 : 12, pulse: 0.65, pulses: 0, color: room.event?.color ?? currentBiome().accent };
-      toast(trial ? '熔钟已启动 · 躲开熔印，坚持 15 秒' : '坚守封印 · 躲开横扫，坚持 12 秒');
+      room.timer = { remaining: trial ? 15 : 8, pulse: 0.65, pulses: 0, color: room.event?.color ?? currentBiome().accent };
+      toast(trial ? '熔钟已启动 · 躲开熔印，坚持 15 秒' : '警戒室 · 躲开横扫，坚持 8 秒');
     } else if (room.mode?.id === 'duel') {
-      toast('决斗封印 · 击败守门精英');
+      toast('精英室 · 击败守门精英');
     } else if (room.mode?.id === 'crossfire') {
       room.pulse = 1.45;
       room.pulses = 0;
-      toast('火线封印 · 消灭守卫并避开炮线');
+      toast('炮位 · 消灭守卫并避开炮线');
     } else {
       toast(`${room.name} · 击败 ${room.waveCount} 波守卫`);
     }
@@ -412,21 +417,25 @@
     const room = currentRoom;
     room.cleared = true;
     currentRoom = null;
-    if (room.type === 'seal') seals++;
+    if (room.type === 'combat') roomsCleared++;
     else room.event.open = true;
+    for (const door of layout.doors) {
+      if (door.room !== room) continue;
+      addMapEffect('ring', door.x, door.y, 0.43, 0.43, 0.75, currentBiome().accent);
+    }
     hazards = [];
     enemyBullets = [];
-    player.shards += room.type === 'seal' ? 12 : 30;
+    player.shards += room.type === 'combat' ? 9 : 30;
     player.hp = Math.min(player.maxHp, player.hp + 8);
     for (let i = 0; i < 5; i++) orbs.push({ x: room.cx + rand(-1.4, 1.4), y: room.cy + rand(-1.4, 1.4), xp: 4, life: 30, phase: rand(0, TAU) });
     burst(room.cx, room.cy, currentBiome().accent, 28, 130);
     toast(room.type === 'special' ? `${room.name}完成 · 余烬 +30` :
-      seals === 2 ? `两座封印已点亮 · ${layout.bossGate.room.name}已开放` : '封印已点亮 · 寻找另一座');
+      room === layout.guard ? `${layout.endGate.room.name}已开放` : '战斗结束 · 门已打开');
     sound.play('clear');
   }
 
   function isDoorBlocked(door) {
-    return (door.room.type === 'boss' && seals < 2) || (door.room === currentRoom && !door.room.cleared);
+    return (door === layout.endGate && !layout.guard.cleared) || (door.room === currentRoom && !door.room.cleared);
   }
 
   function doorEnds(door) {
@@ -446,7 +455,8 @@
 
   function bulletHitsWall(ax, ay, bx, by) {
     if (!layout.has(bx, by)) return true;
-    return layout.doors.some((door) => isDoorBlocked(door) && segmentCrosses(ax, ay, bx, by, ...doorEnds(door)));
+    return layout.covers.some(cover => segmentDist2(ax, ay, bx, by, cover.x, cover.y) < cover.r ** 2) ||
+      layout.doors.some((door) => isDoorBlocked(door) && segmentCrosses(ax, ay, bx, by, ...doorEnds(door)));
   }
 
   function canStandAt(x, y, radius) {
@@ -458,7 +468,8 @@
         if (dx * dx + dy * dy < radius * radius) return false;
       }
     }
-    return !layout.doors.some((door) => isDoorBlocked(door) && segmentDist2(...doorEnds(door), x, y) < radius * radius);
+    return !layout.covers.some(cover => (cover.x - x) ** 2 + (cover.y - y) ** 2 < (cover.r + radius) ** 2) &&
+      !layout.doors.some((door) => isDoorBlocked(door) && segmentDist2(...doorEnds(door), x, y) < radius * radius);
   }
 
   function beginWave() {
@@ -557,8 +568,8 @@
     if (bossDefeated && !exitPortal) {
       bossDeathTimer -= dt;
       if (bossDeathTimer <= 0) {
-        const room = layout.bossGate.room;
-        const door = layout.bossGate;
+        const room = layout.endGate.room;
+        const door = layout.endGate;
         exitPortal = {
           x: room.cx + Math.sign(room.cx - door.x) * 4.1,
           y: room.cy + Math.sign(room.cy - door.y) * 4.1
@@ -570,10 +581,13 @@
     updatePlayer(dt);
     if (!currentRoom && !bossDefeated) {
       const room = roomAt(player.x, player.y);
-      if (room && !room.cleared && (
-        room.type === 'seal' || (room.type === 'boss' && seals === 2) ||
-        ['ambush', 'survival'].includes(room.event?.type)
-      )) enterRoom(room);
+      if (room && !room.cleared) {
+        if (room.type === 'exit' && layout.guard.cleared) {
+          room.cleared = true;
+          exitPortal = { x: room.cx, y: room.cy };
+        } else if (room.type === 'combat' || (room.type === 'boss' && layout.guard.cleared) ||
+          ['ambush', 'survival'].includes(room.event?.type)) enterRoom(room);
+      }
     }
     if (exitPortal && dist2(player, exitPortal) < 0.7 ** 2) {
       clearFloor();
@@ -702,10 +716,10 @@
       if (canStandAt(player.x, y, player.r)) player.y = y;
       if (currentRoom && !currentRoom.cleared) clampToCurrentRoom(player, player.r + 0.16);
     }
-    const lock = layout.bossGate;
-    if (seals < 2 && worldTime - lastLockedHint > 3 && dist2(player, lock) < 1.55 ** 2) {
+    const lock = layout.endGate;
+    if (!layout.guard.cleared && worldTime - lastLockedHint > 3 && dist2(player, lock) < 1.55 ** 2) {
       lastLockedHint = worldTime;
-      toast(`入口封印 · 还需点亮 ${2 - seals} 座`);
+      toast('出口锁着 · 清理前一间战斗房');
     }
   }
 
@@ -829,20 +843,6 @@
       }
     }
 
-    for (const event of layout.eventsOnRoute) {
-      if (event.used || dist2(player, event) >= 0.7 ** 2) continue;
-      event.used = true;
-      if (event.type === 'spark') {
-        player.shards += 8;
-        player.hp = Math.min(player.maxHp, player.hp + 10);
-        burst(event.x, event.y, '#a9efce', 18, 95);
-        toast('游离余烬 · 恢复 10 生命 · 余烬 +8');
-      } else {
-        player.shards += 5;
-        scheduleStrike(event, 1.12, 1.1, '#ffa271', 12 + floor);
-        toast('余烬陷阱 · 离开破裂的桥板');
-      }
-    }
     const event = roomAt(player.x, player.y)?.event;
     if (!event || event.open || ['ambush', 'survival'].includes(event.type)) return;
     if (event.pads) {
@@ -1230,6 +1230,15 @@
           vx += ox / od * (min - od) * 2.4;
           vy += oy / od * (min - od) * 2.4;
         }
+      }
+      const cover = layout.covers.find(item => (item.x - e.x - vx * dt) ** 2 +
+        (item.y - e.y - vy * dt) ** 2 < (item.r + e.r) ** 2);
+      if (cover) {
+        const bx = e.x - cover.x, by = e.y - cover.y;
+        const d = Math.hypot(bx, by) || 1;
+        const side = (bx * vy - by * vx) >= 0 ? 1 : -1;
+        vx = (bx * 0.9 - by * side) / d * speed;
+        vy = (by * 0.9 + bx * side) / d * speed;
       }
       e.vx = vx;
       e.vy = vy;
@@ -1814,6 +1823,7 @@
   }
 
   function render() {
+    ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
     const pp = project(player.x, player.y);
     const targetX = state === 'menu' ? pp.x - 95 : pp.x;
     const targetY = state === 'menu' ? pp.y - 92 : pp.y - 28;
@@ -1847,19 +1857,16 @@
       if (visible(p)) drawables.push({ depth: p.x + p.y, draw: () => art.prop(ctx, p, layout.chapter) });
     }
     for (const door of layout.doors) {
-      if (visible(door)) drawables.push({ depth: door.x + door.y, draw: () => art.gate(ctx, door, layout.chapter, isDoorBlocked(door), seals, worldTime) });
+      if (visible(door)) drawables.push({ depth: door.x + door.y, draw: () => art.gate(ctx, door, layout.chapter, isDoorBlocked(door), worldTime) });
     }
     for (const room of layout.rooms) {
       const center = { x: room.cx, y: room.cy };
-      if (room.type === 'seal' && room.cleared && visible(center)) {
+      if (room.type === 'combat' && room.cleared && visible(center)) {
         drawables.push({ depth: room.cx + room.cy, draw: () => art.signal(ctx, room, layout.chapter, worldTime) });
       }
     }
     for (const event of layout.caches) {
       if (visible(event)) drawables.push({ depth: event.x + event.y, draw: () => art.special(ctx, event, layout.chapter, worldTime) });
-    }
-    for (const event of layout.eventsOnRoute) {
-      if (!event.used && visible(event)) drawables.push({ depth: event.x + event.y, draw: () => art.routeEvent(ctx, event, worldTime) });
     }
     for (const s of spawns) drawables.push({ depth: s.x + s.y, draw: () => drawSpawn(s) });
     for (const o of orbs) drawables.push({ depth: o.x + o.y, draw: () => drawOrb(o) });

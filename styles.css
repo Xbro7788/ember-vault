@@ -39,7 +39,7 @@ kbd {
 .hidden { display: none !important; }
 
 #app { position: relative; width: 100%; height: 100%; height: 100dvh; overflow: hidden; background: #080c16; }
-#game { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+#game { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: crisp-edges; image-rendering: pixelated; }
 .vignette {
   position: absolute; inset: 0; pointer-events: none;
   background: radial-gradient(ellipse at center, transparent 45%, rgba(1,3,9,.36) 78%, rgba(1,3,9,.82) 115%);
