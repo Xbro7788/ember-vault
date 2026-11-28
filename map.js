@@ -60,7 +60,10 @@
     survival: { name: '熔钟密室', color: '#ffcd75', hint: '存活 15 秒' },
     relay: { name: '回声石阵', color: '#b0abff', hint: '依次踩亮 1、2、3' },
     bargain: { name: '行商灯庭', color: '#f7d689', hint: '靠近交换 · 12 余烬' },
-    salvage: { name: '散落的补给', color: '#8fe8cf', hint: '找齐三份补给' }
+    salvage: { name: '散落的补给', color: '#8fe8cf', hint: '找齐三份补给' },
+    statues: { name: '沉祷双像', color: '#e3cb9a', hint: '靠近一座神像 · 二选一' },
+    forge: { name: '余烬锻炉', color: '#ffc295', hint: '强化武器 · 18 余烬' },
+    beacon: { name: '失火灯塔', color: '#b8ccff', hint: '拾取灯芯后返回' }
   };
   const combatModes = [
     { id: 'waves', label: '守卫室' }, { id: 'duel', label: '精英室' },
@@ -149,7 +152,7 @@
     const rare = new Map();
     if (allowRare && rng() < 0.20) {
       const id = attach();
-      if (id !== undefined) rare.set(id, shuffle(['shrine', 'ambush', 'survival', 'relay', 'bargain', 'salvage'])[0]);
+      if (id !== undefined) rare.set(id, shuffle(['shrine', 'ambush', 'survival', 'relay', 'bargain', 'salvage', 'statues', 'forge', 'beacon'])[0]);
     }
     if (floor === 1 || rng() < 0.58) {
       const id = attach();
@@ -216,6 +219,15 @@
             .map(([dx, dy]) => ({ x: x + dx, y: y + dy, done: false }));
           item.progress = 0;
         }
+        if (special === 'statues') {
+          const choices = shuffle([
+            { id: 'ember', name: '炉火神像', hint: '每四次射击追加火弹', color: '#ffbd88' },
+            { id: 'ward', name: '守门神像', hint: '每次入战抵挡一击', color: '#b8e3d2' },
+            { id: 'wind', name: '旅风神像', hint: '冲刺冷却缩短 25%', color: '#c6c5ff' }
+          ]).slice(0, 2);
+          item.choices = choices.map((choice, i) => ({ ...choice, x: x + (i === 0 ? -2 : 2), y }));
+        }
+        if (special === 'beacon') item.wick = { x: x + (rng() < 0.5 ? -3 : 3), y: y - 2, taken: false };
         room.event = item;
         caches.push(item);
       }

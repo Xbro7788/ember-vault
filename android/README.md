@@ -7,7 +7,7 @@
 ```powershell
 .\android\build.ps1 -PlatformJar '<SDK>\platforms\android-35\android.jar' `
   -BuildTools '<SDK>\build-tools\35.0.0' -Keystore '<私有目录>\ember-vault.p12' `
-  -OutDir '.\release' -VersionCode 6 -VersionName '1.3.1'
+  -OutDir '.\release' -VersionCode 7 -VersionName '1.4.1'
 ```
 
 GitHub Pages 从 `main` 分支的仓库根目录发布。将签名后的 APK 和 `update.json` 提交到 `release/`，并将 `index.html` 的 Android 下载入口指向新版 APK。安卓游戏主菜单的「检查更新」默认使用该发布目录的 HTTPS 清单。应用会验证版本号、包名、签名及 SHA-256，再调用系统安装器。首次从应用安装时，Android 可能要求允许该应用安装 APK。

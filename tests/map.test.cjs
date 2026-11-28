@@ -84,7 +84,10 @@ test('generated layouts vary, event rooms stay rare and doors cannot be bypassed
       total++;
       for (const event of map.caches) {
         types.add(event.type);
-        for (const pad of event.pads || []) assert.equal(map.tiles.get(key(pad.x, pad.y)).room, event.room);
+        for (const pad of [...(event.pads || []), ...(event.choices || []), ...(event.wick ? [event.wick] : [])]) {
+          assert.equal(map.tiles.get(key(pad.x, pad.y)).room, event.room);
+        }
+        if (event.choices) assert.equal(new Set(event.choices.map(choice => choice.id)).size, 2);
       }
     }
   }
@@ -92,7 +95,7 @@ test('generated layouts vary, event rooms stay rare and doors cannot be bypassed
   assert.equal(routes.size, 4);
   assert.deepEqual([...waves].sort(), [3, 4, 5]);
   assert.deepEqual([...modes].sort(), ['crossfire', 'duel', 'hold', 'waves']);
-  assert.deepEqual([...types].sort(), ['ambush', 'armory', 'bargain', 'chest', 'relay', 'salvage', 'shrine', 'survival']);
+  assert.deepEqual([...types].sort(), ['ambush', 'armory', 'bargain', 'beacon', 'chest', 'forge', 'relay', 'salvage', 'shrine', 'statues', 'survival']);
   assert.ok(rareFloors / total > 0.13 && rareFloors / total < 0.24);
   assert.ok(lootFloors > rareFloors * 2);
   const first = create(1, 47);

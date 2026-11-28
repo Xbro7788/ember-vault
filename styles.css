@@ -459,3 +459,5 @@ h1 span { display: block; color: var(--ember); margin-left: .55em; text-shadow: 
   .run-stats { margin: 10px 0 12px; }
   .run-stats div { padding: 9px 5px; }
 }
+
+.blessing-status { color: #ebcf9b; font-size: 10px; line-height: 1.4; text-shadow: 0 1px 3px #0c1819; }

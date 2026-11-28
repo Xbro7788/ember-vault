@@ -192,8 +192,13 @@
           room.style === 2 ? ax === ay && ax > 0 && ax < 4 :
           (ax === 0 || ay === 0) && (ax + ay) % 2 === 0;
         if (motif || (ax === 0 && ay === 0)) {
-          surface(ctx, x - 0.28, y - 0.28, 0.56, 0.56, z, metal[0]);
-          surface(ctx, x - 0.12, y - 0.12, 0.24, 0.24, z, metal[1]);
+          surface(ctx, x - 0.31, y - 0.31, 0.62, 0.62, z, stone[3]);
+          surface(ctx, x - 0.25, y - 0.25, 0.51, 0.51, z, metal[0]);
+          surface(ctx, x - 0.11, y - 0.11, 0.22, 0.22, z, metal[1]);
+          surface(ctx, x - 0.23, y - 0.23, 0.45, 0.035, z, '#fff8ca66');
+        } else if (r > 0.91 && ax + ay > 4) {
+          surface(ctx, x - 0.43, y - 0.43, 0.24, 0.13, z, ground[2]);
+          surface(ctx, x - 0.43, y - 0.3, 0.12, 0.17, z, ground[1]);
         }
       } else if (kind === 'start' && r < 0.19) {
         surface(ctx, x - 0.37, y - 0.38, 0.51, 0.6, z, ground[1]);
@@ -201,10 +206,10 @@
         surface(ctx, x - 0.36, y - 0.37, 0.7, 0.74, z, ground[2]);
         surface(ctx, x - 0.34, y - 0.35, 0.67, 0.05, z, '#ffffff3d');
       }
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 4; i++) {
         const px = x - 0.41 + noise(x, y, i * 2 + 10) * 0.74;
         const py = y - 0.41 + noise(x, y, i * 2 + 11) * 0.74;
-        surface(ctx, px, py, 0.045 + noise(y, x, i + 17) * 0.14, 0.04 + i % 3 * 0.025, z, i % 3 === 0 ? '#eff6d936' : '#16282738');
+        surface(ctx, px, py, 0.045 + noise(y, x, i + 17) * 0.14, 0.04 + i % 3 * 0.025, z, i % 3 === 0 ? '#eff6d925' : '#16282728');
       }
     }
   }
@@ -331,11 +336,59 @@
     }
   }
 
+  function statue(ctx, choice, chapter, selected, time) {
+    const { x, y, color } = choice;
+    const [px, py] = xy(x, y);
+    block(ctx, x - 0.64, y - 0.64, 1.28, 1.28, 0, 6, [chapter.stone[1], chapter.stone[3], chapter.stone[4]]);
+    block(ctx, x - 0.42, y - 0.37, 0.84, 0.74, 6, 8, [chapter.stone[2], chapter.stone[0], chapter.stone[3]]);
+    const stone = chapter.stone[1], shade = chapter.stone[4], light = chapter.stone[2];
+    ctx.save();
+    ctx.translate(Math.round(px), Math.round(py - 13));
+    const rect = (x, y, w, h, fill) => { ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); };
+    rect(-9, -29, 18, 28, shade);
+    rect(-11, -20, 22, 10, shade);
+    rect(-8, -27, 16, 24, stone);
+    rect(-6, -35, 12, 11, shade);
+    rect(-4, -34, 8, 8, light);
+    rect(-8, -24, 3, 19, light);
+    if (choice.id === 'ward') {
+      rect(-5, -24, 10, 12, shade); rect(-4, -23, 8, 8, light); rect(-2, -21, 4, 6, color);
+    } else if (choice.id === 'ember') {
+      rect(-2, -25, 4, 7, color); rect(-1, -27, 2, 8, '#ffeac0');
+    } else {
+      rect(-11, -26, 4, 10, color); rect(8, -29, 3, 13, color);
+    }
+    if (selected) {
+      const lift = Math.round(Math.sin(time * 4) * 3);
+      rect(-1, -42 + lift, 3, 3, color);
+      rect(5, -39 - lift, 2, 2, light);
+    }
+    ctx.restore();
+    if (selected !== false) label(ctx, px, py - 58, choice.name, selected ? '已赐福' : choice.hint, color);
+  }
+
   function special(ctx, item, chapter, time) {
     if (item.type === 'chest') { chest(ctx, item, chapter); return; }
     const { x, y, color, open, name, type } = item;
     const [px, py] = xy(x, y);
     const shimmer = Math.sin(time * 4) * 2.2;
+    if (item.choices) {
+      for (const choice of item.choices) statue(ctx, choice, chapter, item.open ? item.choice === choice.id : null, time);
+      if (!open) label(ctx, px, py + 21, name, item.hint, color);
+      return;
+    }
+    if (item.wick && !item.wick.taken) {
+      const [wx, wy] = xy(item.wick.x, item.wick.y);
+      poly(ctx, [[wx, wy - 18], [wx + 6, wy - 10], [wx, wy - 3], [wx - 6, wy - 10]], color, chapter.stone[4]);
+      label(ctx, wx, wy - 31, '灯芯', '', color);
+    }
+    if (type === 'beacon' || type === 'forge') {
+      pillar(ctx, x, y, 2, chapter, type === 'beacon', type === 'beacon' && open);
+      surface(ctx, x - 0.73, y - 0.73, 1.46, 1.46, 1, color + '60');
+      if (type === 'forge') block(ctx, x - 0.39, y - 0.44, 0.8, 0.86, 12, 9, [color, chapter.metal[0], chapter.stone[4]]);
+      if (!open) label(ctx, px, py - 58, name, item.wick?.taken ? '靠近重燃' : item.hint, color);
+      return;
+    }
     if (item.pads) {
       for (const [i, pad] of item.pads.entries()) {
         const [sx, sy] = xy(pad.x, pad.y);
@@ -415,6 +468,19 @@
       ctx.strokeStyle = color + (strike || item.active || item.warning ? 'ee' : '55');
       ctx.lineWidth = item.active ? 2 : 1;
       ctx.stroke();
+      if (item.lob && strike) {
+        const [fromX, fromY] = xy(item.lob.x, item.lob.y);
+        const bx = Math.round(fromX + (x - fromX) * progress);
+        const by = Math.round(fromY + (y - fromY) * progress - Math.sin(progress * Math.PI) * 32);
+        ctx.fillStyle = color;
+        ctx.fillRect(bx - 2, by - 3, 5, 5);
+        ctx.fillStyle = '#fbf5d9';
+        ctx.fillRect(bx, by - 3, 2, 2);
+      }
+      if (item.type === 'patch') {
+        ctx.fillStyle = color + '7a';
+        for (let n = -2; n <= 2; n++) ctx.fillRect(Math.round(x + n * 7), Math.round(y + Math.sin(n * 2) * 4), 3, 2);
+      }
       if (strike && progress > 0) {
         ctx.beginPath();
         ctx.ellipse(x, y, TX * item.r * progress, TY * item.r * progress, 0, 0, Math.PI * 2);

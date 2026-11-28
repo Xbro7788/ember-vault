@@ -187,7 +187,7 @@
       fireCd: 0, dashCd: 0, dashTime: 0, dashX: 1, dashY: 0,
       invuln: 0, hitFlash: 0, fireFlash: 0, moving: false, face: 1, inSpore: false,
       recoil: 0, ghostCd: 0, ghosts: [], stepPhase: 0, posePace: 0, dustCd: 0,
-      weapon: 0, arsenal: [0], aim: 0, upgrades: {}
+      weapon: 0, arsenal: [0], aim: 0, aimPose: 0, blessing: null, ward: false, emberShots: 0, upgrades: {}
     };
   }
 
@@ -195,8 +195,8 @@
     const bounds = ui.app.getBoundingClientRect();
     W = Math.max(1, Math.round(bounds.width));
     H = Math.max(1, Math.round(bounds.height));
-    const pixelsWide = Math.max(1, Math.round(W * 0.67));
-    const pixelsHigh = Math.max(1, Math.round(H * 0.67));
+    const pixelsWide = W;
+    const pixelsHigh = H;
     if (canvas.width !== pixelsWide || canvas.height !== pixelsHigh) {
       canvas.width = pixelsWide;
       canvas.height = pixelsHigh;
@@ -259,6 +259,10 @@
     toastTimer = 2;
   }
 
+  function dashCooldown() {
+    return 2.2 * (1 - (player.upgrades.dash || 0) * 0.16) * (player.blessing?.id === 'wind' ? 0.75 : 1);
+  }
+
   function updateHUD() {
     ui.healthFill.style.width = `${clamp(player.hp / player.maxHp * 100, 0, 100)}%`;
     ui.healthText.textContent = `${Math.ceil(player.hp)} / ${player.maxHp}`;
@@ -287,7 +291,11 @@
     weaponButton.textContent = equipped().name;
     weaponButton.disabled = player.arsenal.length < 2;
 
-    const cd = clamp(player.dashCd / Math.max(0.1, 2.2 * (1 - (player.upgrades.dash || 0) * 0.16)), 0, 1);
+    const blessing = $('blessingStatus');
+    const blessingName = player.blessing ? player.blessing.name + (player.blessing.id === 'ward' && player.ward ? ' ◈' : '') : '';
+    if (blessing.textContent !== blessingName) blessing.textContent = blessingName;
+    blessing.hidden = !blessingName;
+    const cd = clamp(player.dashCd / dashCooldown(), 0, 1);
     ui.dashSkill.querySelector('i').style.transform = `scaleX(${1 - cd})`;
   }
 
@@ -392,6 +400,7 @@
 
   function enterRoom(room) {
     currentRoom = room;
+    if (player.blessing?.id === 'ward') player.ward = true;
     wave = 0;
     waveDelay = 0.65;
     bullets = [];
@@ -492,18 +501,24 @@
     const count = duel ? (last ? 6 : 4 + wave) : ambush ? 6 + wave : crossfire ? 6 + Number(wide) + Number(last) :
       Math.min(13, 5 + Math.min(3, Math.floor((floor - 1) / 3)) + Math.min(3, wave - 1) + Number(wide) + Math.floor(rng() * 2));
     const themed = ['sporeling', 'cinder', 'iceguard', 'riftling'][(floor - 1) % chapters.length];
-    const melee = ['slime', 'wraith', 'spider', 'charger', 'stalker'];
-    const range = ['archer', 'sentry', 'wisp'];
+    const decks = [
+      ['slime', 'spider', 'wraith', 'slime', 'archer', 'stalker'],
+      ['archer', 'wisp', 'spider', 'sentry', 'charger', 'archer'],
+      ['charger', 'brute', 'bomber', 'stalker', 'cinder', 'spider'],
+      ['wraith', 'riftling', 'wisp', 'stalker', 'slime', 'archer'],
+      ['iceguard', 'slime', 'archer', 'shaman', 'spider', 'summoner']
+    ];
+    const offset = (room.encounter + wave - 1) % decks.length;
+    const deck = crossfire ? ['sentry', 'slime', 'archer', 'stalker', 'wisp', 'spider'] : decks[offset];
     const support = ['shaman', 'iceguard', 'summoner'];
-    const offset = room.encounter + wave - 1;
     const firstSide = Math.floor(rng() * 4);
-    const formation = Math.floor(rng() * 3);
+    const formation = offset % 3;
     const points = [];
     for (let i = 0; i < count; i++) {
-      let type = melee[(offset + i) % melee.length];
-      if (i === 0 || i === 4) type = themed;
-      else if ((crossfire && i % 2 === 1) || i % 4 === 1) type = range[(offset + i) % range.length];
+      let type = deck[i % deck.length];
+      if (i === 4) type = themed;
       else if (i === count - 2 && floor >= 3 && wave > 1) type = support[offset % support.length];
+      else if (floor < 3 && (type === 'shaman' || type === 'summoner')) type = 'wraith';
       const elite = last && i === count - 1 && (duel || ambush || floor >= 3);
       if (elite && duel) type = 'brute';
       if (elite && ambush) type = 'charger';
@@ -581,7 +596,7 @@
       vx: 0, vy: 0, spawn: type === 'boss' ? 0.8 : 0.35,
       elite, rank, eliteKind, eliteCd: 4.5,
       shield: Math.max(baseShield, eliteKind === 'shielded' ? 55 * scale : 0), maxShield: Math.max(baseShield, eliteKind === 'shielded' ? 55 * scale : 0),
-      bossKind: type === 'boss' ? boss.kind : null, attackCd: 1.4, specialCd: 4.5,
+      bossKind: type === 'boss' ? boss.kind : null, attackCd: 1.4, specialCd: 4.5, patternCd: rand(2.45, 4.1),
       windup: 0, dashTime: 0, dashX: 0, dashY: 0, summonCd: 2.5, explodeTimer: 0,
       phase2: false, combo: 0
     });
@@ -668,7 +683,7 @@
 
     if (dashRequested) {
       dashRequested = false;
-      const dashMax = 2.2 * (1 - (player.upgrades.dash || 0) * 0.16);
+      const dashMax = dashCooldown();
       if (player.dashCd <= 0) {
         let dx = mx, dy = my;
         if (Math.hypot(dx, dy) < 0.1) {
@@ -692,7 +707,7 @@
       player.vx = player.dashX * player.speed * 4.2;
       player.vy = player.dashY * player.speed * 4.2;
       if (player.ghostCd <= 0) {
-        player.ghosts.push({ x: player.x, y: player.y, life: 0.24, max: 0.24, face: player.face, phase: player.stepPhase });
+        player.ghosts.push({ x: player.x, y: player.y, life: 0.24, max: 0.24, face: player.face, phase: player.stepPhase, aimPose: player.aimPose });
         player.ghostCd = 0.035;
       }
       if (Math.random() < 0.8) particles.push({ x: player.x, y: player.y, z: 12, vx: 0, vy: 0, vz: 0, life: 0.25, max: 0.25, color: '#ff8a3d', size: 5, screen: true });
@@ -721,6 +736,8 @@
     const manual = mouse.down || touch.fire;
     const aim = resolveAim(manual && mouse.active);
     player.aim = aim.angle;
+    const turn = Math.atan2(Math.sin(player.aim - player.aimPose), Math.cos(player.aim - player.aimPose));
+    player.aimPose += turn * Math.min(1, dt * (manual ? 29 : 18));
     if (player.fireCd <= 0 && (manual || (autoFire && aim.target))) shoot(aim.angle);
 
     if (player.orbitBlades > 0) {
@@ -815,6 +832,15 @@
         r: crit ? 0.13 : 0.09, color: weapon.color
       });
     }
+    if (!blocked && player.blessing?.id === 'ember' && ++player.emberShots % 4 === 0) {
+      for (const spread of [-0.29, 0.29]) {
+        const angle = base + spread;
+        bullets.push({ x: muzzleX, y: muzzleY, px: player.x, py: player.y,
+          vx: Math.cos(angle) * player.bulletSpeed, vy: Math.sin(angle) * player.bulletSpeed,
+          life: 0.7, damage: player.damage * 0.55, crit: false, pierce: 0, hit: new Set(), r: 0.12, color: '#ffbf7c' });
+      }
+      addMapEffect('ring', player.x, player.y, 0.26, 0.26, 0.85, '#ffbf7c');
+    }
     player.fireCd = player.fireRate * weapon.rate;
     player.fireFlash = 0.09;
     player.recoil = 1;
@@ -843,8 +869,13 @@
           hazards.splice(i, 1);
           addMapEffect('ring', h.x, h.y, 0.4, 0.4, h.r, h.color);
           burst(h.x, h.y, h.color, 13, 100);
-          if (dist2(player, h) < h.r ** 2 && player.invuln <= 0) hurtPlayer(h.damage, player.x - h.x, player.y - h.y);
+          if (h.damage && dist2(player, h) < h.r ** 2 && player.invuln <= 0) hurtPlayer(h.damage, player.x - h.x, player.y - h.y);
+          if (h.patch) hazards.push({ type: 'patch', x: h.x, y: h.y, r: h.r, color: h.color, remaining: h.patch });
         }
+      } else if (h.type === 'patch') {
+        h.remaining -= dt;
+        if (h.remaining <= 0) hazards.splice(i, 1);
+        else if (dist2(player, h) < h.r ** 2) player.inSpore = true;
       } else if (h.type === 'vent' || h.type === 'iceSpike') {
         const cycle = (worldTime + h.phase) % 4.4;
         h.warning = cycle > 2.9 && cycle <= 3.55;
@@ -877,6 +908,30 @@
 
     const event = roomAt(player.x, player.y)?.event;
     if (!event || event.open || ['ambush', 'survival'].includes(event.type)) return;
+    if (event.choices) {
+      const choice = event.choices.find(item => dist2(player, item) < 0.78 ** 2);
+      if (!choice) return;
+      event.choice = choice.id;
+      player.blessing = { id: choice.id, name: choice.name };
+      player.ward = false;
+      player.emberShots = 0;
+      if (choice.id === 'wind') player.dashCd = Math.min(player.dashCd, dashCooldown());
+      event.open = true;
+      event.room.cleared = true;
+      burst(choice.x, choice.y, choice.color, 24, 130);
+      toast(`${choice.name} · ${choice.hint}`);
+      sound.play('clear');
+      return;
+    }
+    if (event.wick && !event.wick.taken) {
+      if (dist2(player, event.wick) < 0.75 ** 2) {
+        event.wick.taken = true;
+        burst(event.wick.x, event.wick.y, event.color, 14, 90);
+        toast('拾起灯芯 · 返回灯塔');
+        sound.play('xp');
+      }
+      return;
+    }
     if (event.pads) {
       const i = event.pads.findIndex(pad => !pad.done && dist2(player, pad) < 0.7 ** 2);
       if (i < 0) return;
@@ -899,10 +954,11 @@
       }
     } else if (dist2(player, event) > 1.1 ** 2) return;
 
-    if (event.type === 'bargain' && player.shards < 12) {
-      if (!event.lastHint || runTime - event.lastHint > 3) {
+    const price = event.type === 'bargain' ? 12 : event.type === 'forge' ? 18 : 0;
+    if (player.shards < price) {
+      if (event.lastHint === undefined || runTime - event.lastHint > 3) {
         event.lastHint = runTime;
-        toast('行商要 12 余烬 · 可以稍后再来');
+        toast(`需要 ${price} 余烬 · 可以稍后再来`);
       }
       return;
     }
@@ -913,9 +969,17 @@
       player.hp = Math.min(player.maxHp, player.hp + 35);
       toast('回生祭坛 · 恢复 35 生命 · 生命上限 +5');
     } else if (event.type === 'bargain') {
-      player.shards -= 12;
+      player.shards -= price;
       player.fireRate *= 0.91;
       toast('交易完成 · 射击间隔缩短 9%');
+    } else if (event.type === 'forge') {
+      player.shards -= price;
+      player.damage *= 1.1;
+      toast('锻造完成 · 射击伤害提高 10%');
+    } else if (event.type === 'beacon') {
+      player.shards += 20;
+      player.hp = Math.min(player.maxHp, player.hp + 25);
+      toast('灯塔重燃 · 恢复 25 生命 · 余烬 +20');
     } else if (event.type === 'armory' && player.arsenal.length < WEAPONS.length) {
       const available = [1, 2].filter(index => !player.arsenal.includes(index));
       player.weapon = available[Math.floor(event.room.rng() * available.length)];
@@ -932,10 +996,10 @@
     sound.play('xp');
   }
 
-  function scheduleStrike(point, r, delay, color, damage) {
+  function scheduleStrike(point, r, delay, color, damage, extras) {
     const position = { x: point.x, y: point.y };
     clampToCurrentRoom(position, 0.85);
-    hazards.push({ ...position, type: 'strike', r, color, remaining: delay, max: delay, damage });
+    hazards.push({ ...position, type: 'strike', r, color, remaining: delay, max: delay, damage, ...extras });
   }
 
   function updateMapEffects(dt) {
@@ -1004,6 +1068,7 @@
           color: '#ffc471', remaining: 0.9, max: 0.9, damage: e.damage * 0.85 });
       }
       if (e.eliteKind === 'berserker' && e.hp < e.maxHp * 0.5) speed *= 1.25;
+      if (updateEnemyPattern(e, dt, d)) continue;
       let vx = 0, vy = 0;
 
       if (e.type === 'bomber' || e.type === 'sporeling') {
@@ -1199,18 +1264,11 @@
           const radial = d > 3.4 ? 1 : d < 2.2 ? -0.8 : 0;
           vx = (nx * radial - ny * 0.62) * speed;
           vy = (ny * radial + nx * 0.62) * speed;
-          if (e.specialCd <= 0 && d > 1.5) {
-            burst(e.x, e.y, '#b47aff', 16, 120);
-            const a = Math.atan2(dy, dx) + Math.PI;
-            e.x = player.x + Math.cos(a) * 2.3;
-            e.y = player.y + Math.sin(a) * 2.3;
-            clampToCurrentRoom(e, e.r + 0.3);
+          if (d >= 2 && d <= 3.9 && e.specialCd <= 0) {
             e.dashX = nx;
             e.dashY = ny;
-            e.windup = 0.3;
-            e.teleportFlash = 0.35;
-            e.specialCd = 4.2;
-            burst(e.x, e.y, '#b47aff', 16, 120);
+            e.windup = 0.36;
+            e.specialCd = 3.9;
           }
         }
       } else if (e.type === 'shaman') {
@@ -1286,6 +1344,96 @@
         hurtPlayer(e.damage, nx, ny);
       }
     }
+  }
+
+  const enemyPatterns = {
+    slime: ['splash', 6.7, 0.78, '#acd58b'],
+    spider: ['web', 6, 0.72, '#d9b8d8'],
+    archer: ['fan', 8.3, 0.54, '#f2bb83'],
+    sentry: ['sweep', 9.2, 0.68, '#ffab76'],
+    stalker: ['flank', 6.8, 0.74, '#d8a5ee'],
+    brute: ['quake', 5, 0.75, '#e9b27e'],
+    iceguard: ['ice', 7, 0.81, '#a5deed'],
+    cinder: ['flare', 6.8, 0.63, '#ffa776'],
+    wisp: ['arc', 7, 0.6, '#aee5e9'],
+    riftling: ['arc', 7.5, 0.62, '#c9a7ed']
+  };
+
+  function updateEnemyPattern(e, dt, distance) {
+    const config = enemyPatterns[e.type];
+    if (!config || !currentRoom) return false;
+    const [kind, range, delay, color] = config;
+    const move = e.pattern;
+    e.patternCd -= dt;
+    if (move) {
+      e.vx = e.vy = 0;
+      move.remaining -= dt;
+      if (move.remaining > 0) return true;
+      if (kind === 'sweep' && move.volley < 3) {
+        const angle = move.angle + (move.volley - 1) * 0.23;
+        for (const arc of [-0.076, 0.076]) enemyShot(e, angle + arc, 195, e.damage * 0.6, color);
+        move.volley++;
+        move.remaining = 0.14;
+        e.attackAnim = 0.28;
+        return true;
+      }
+      if (kind === 'fan' || kind === 'flare') {
+        const angles = kind === 'fan' ? [-0.25, 0, 0.25] : [-0.4, -0.2, 0.2, 0.4];
+        for (const offset of angles) enemyShot(e, move.angle + offset, kind === 'fan' ? 200 : 145, e.damage * 0.64, color);
+      } else if (kind === 'flank' && canStandAt(move.target.x, move.target.y, e.r)) {
+        burst(e.x, e.y, color, 8, 100);
+        e.x = move.target.x;
+        e.y = move.target.y;
+        e.dashX = Math.cos(move.angle);
+        e.dashY = Math.sin(move.angle);
+        e.dashTime = 0.29;
+        e.specialCd = 2.4;
+        e.teleportFlash = 0.14;
+      } else if (kind === 'arc') {
+        for (const side of [-1, 1]) {
+          const bullet = enemyShot(e, move.angle + side * 0.55, 118, e.damage * 0.67, color, 0.17);
+          bullet.turn = -side * 0.72;
+          bullet.life = 2.1;
+        }
+      }
+      e.attackAnim = 0.34;
+      e.pattern = null;
+      return true;
+    }
+
+    if (e.patternCd > 0 || distance > range || distance < 1.3 || e.windup > 0 || e.dashTime > 0 ||
+        enemies.filter(enemy => enemy.pattern).length >= 2) return false;
+    const aim = inArena({ x: player.x + player.vx * 0.14, y: player.y + player.vy * 0.14 });
+    if (['fan', 'sweep', 'flare'].includes(kind) && bulletHitsWall(e.x, e.y, aim.x, aim.y)) return false;
+    const angle = Math.atan2(aim.y - e.y, aim.x - e.x);
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    e.patternCd = rand(3.8, 5.8) + delay;
+    e.pattern = { kind, angle, target: aim, remaining: delay, duration: delay, color, volley: 0 };
+    e.vx = e.vy = 0;
+
+    if (kind === 'splash' || kind === 'web') {
+      scheduleStrike(aim, kind === 'web' ? 1.2 : 1.05, delay, color, kind === 'web' ? 0 : e.damage * 0.6,
+        { patch: kind === 'web' ? 2.6 : 1.85, lob: { x: e.x, y: e.y } });
+    } else if (kind === 'quake') {
+      for (let i = 1; i <= 3; i++) {
+        const point = { x: e.x + dx * i * 1.28, y: e.y + dy * i * 1.28 };
+        scheduleStrike(point, 0.84, delay + i * 0.13, color, e.damage * 0.73);
+      }
+    } else if (kind === 'ice') {
+      const end = inArena({ x: e.x + dx * 10, y: e.y + dy * 10 });
+      lineWarning(e, end, 0.52, delay, color, e.damage * 0.6);
+      scheduleStrike(aim, 0.9, delay + 0.28, color, 0, { patch: 1.7 });
+    } else if (kind === 'flank') {
+      const point = inArena({ x: aim.x + dy * 2.9, y: aim.y - dx * 2.9 }, e.r + 0.24);
+      if (!canStandAt(point.x, point.y, e.r)) { e.pattern = null; return false; }
+      e.pattern.target = point;
+      e.pattern.angle = Math.atan2(aim.y - point.y, aim.x - point.x);
+      scheduleStrike(point, 0.75, delay, color, 0);
+      lineWarning(point, aim, 0.4, delay, color);
+    } else {
+      lineWarning(e, aim, kind === 'sweep' ? 0.39 : 0.23, delay, color);
+    }
+    return true;
   }
 
   const bossMoves = {
@@ -1476,7 +1624,9 @@
 
   function enemyShot(e, angle, speed, damage, color = '#d65a94', r = 0.14) {
     const tileSpeed = speed / 30;
-    enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(angle) * tileSpeed, vy: Math.sin(angle) * tileSpeed, life: 4, damage, r, color });
+    const bullet = { x: e.x, y: e.y, vx: Math.cos(angle) * tileSpeed, vy: Math.sin(angle) * tileSpeed, life: 4, damage, r, color };
+    enemyBullets.push(bullet);
+    return bullet;
   }
 
   function updateBullets(dt) {
@@ -1510,6 +1660,12 @@
 
     for (let i = enemyBullets.length - 1; i >= 0; i--) {
       const b = enemyBullets[i];
+      if (b.turn) {
+        const turn = b.turn * dt, c = Math.cos(turn), s = Math.sin(turn);
+        const vx = b.vx * c - b.vy * s;
+        b.vy = b.vx * s + b.vy * c;
+        b.vx = vx;
+      }
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.life -= dt;
@@ -1594,8 +1750,10 @@
 
   function hurtPlayer(amount, nx, ny) {
     let dmg = Math.max(1, amount - player.armor);
-    if (player.shield > 0) {
-      player.shield--;
+    if (player.ward || player.shield > 0) {
+      if (player.ward) player.ward = false;
+      else player.shield--;
+      player.invuln = Math.max(player.invuln, 0.24);
       dmg = 0;
       burst(player.x, player.y, '#78d9ff', 14, 110);
     } else {
@@ -1987,13 +2145,13 @@
 
   function drawPlayer() {
     const p = project(player.x, player.y);
-    const direction = project(Math.cos(player.aim), Math.sin(player.aim));
+    const direction = project(Math.cos(player.aimPose), Math.sin(player.aimPose));
     const weapon = equipped();
     const pace = player.posePace;
     const step = Math.sin(player.stepPhase) * pace;
-    const bob = -Math.abs(step) * 2.4 + Math.sin(worldTime * 3) * 0.45 * (1 - pace);
+    const bob = -Math.abs(step) * 1.1 + Math.sin(worldTime * 3) * 0.55 * (1 - pace);
     const pose = {
-      angle: Math.atan2(direction.y, direction.x), time: worldTime, step,
+      angle: Math.atan2(direction.y, direction.x), time: worldTime,
       phase: player.stepPhase, pace, moveFace: player.face,
       dash: clamp(player.dashTime * 6, 0, 1),
       alpha: player.hitFlash > 0 ? 0.7 + Math.sin(worldTime * 32) * 0.25 : 1,
@@ -2003,11 +2161,13 @@
     drawShadow(player.x, player.y, 0.42, -bob);
     for (const ghost of player.ghosts) {
       const g = project(ghost.x, ghost.y);
-      window.VaultActors.player(ctx, g.x, g.y, { ...pose, phase: ghost.phase, moveFace: ghost.face, dash: 1, flash: false, alpha: ghost.life / ghost.max * 0.22 });
+      const direction = project(Math.cos(ghost.aimPose), Math.sin(ghost.aimPose));
+      window.VaultActors.player(ctx, g.x, g.y, { ...pose, angle: Math.atan2(direction.y, direction.x),
+        phase: ghost.phase, moveFace: ghost.face, dash: 1, flash: false, alpha: ghost.life / ghost.max * 0.22 });
     }
     window.VaultActors.player(ctx, p.x, p.y + bob, pose);
 
-    if (player.shield > 0) {
+    if (player.ward || player.shield > 0) {
       const pulse = 28 + Math.sin(worldTime * 4) * 2;
       ctx.strokeStyle = 'rgba(120,217,255,.65)';
       ctx.lineWidth = 2;
@@ -2049,7 +2209,7 @@
       ctx.beginPath(); ctx.ellipse(p.x, p.y + 1, 25 + Math.sin(worldTime * 4) * 2, 12, 0, 0, TAU); ctx.stroke();
       ctx.restore();
     }
-    if (e.type !== 'boss' && (e.windup > 0 || e.explodeTimer > 0)) {
+    if (e.type !== 'boss' && !e.pattern && (e.windup > 0 || e.explodeTimer > 0)) {
       const radius = e.explodeTimer > 0 ? 2.2 : 1.1;
       ctx.save();
       ctx.strokeStyle = e.explodeTimer > 0 ? '#ff9b52' : '#ff6b6b';
@@ -2114,6 +2274,12 @@
       }
     }
 
+    if (e.pattern) {
+      const charge = clamp(1 - e.pattern.remaining / e.pattern.duration, 0, 1);
+      stretchX *= 1 + charge * 0.14;
+      stretchY *= 1 - charge * 0.12;
+      tilt -= charge * 0.06;
+    }
     if (e.spawn > 0) { stretchX *= spawnScale; stretchY *= spawnScale; }
     ctx.save();
     ctx.globalAlpha = e.spawn > 0 ? 0.35 + spawnScale * 0.65 : 1;
