@@ -76,13 +76,60 @@
     block(ctx, x - 0.105, y - 0.095, 0.22, 0.2, z + h, 6, ['#fbffe8', chapter.accent, chapter.stone[1]]);
   }
 
+  function prism(ctx, x, y, z, h, chapter) {
+    const [px, py] = xy(x, y, z);
+    const left = [px - h * 0.23, py - h * 0.28], right = [px + h * 0.19, py - h * 0.48];
+    const tip = [px + h * 0.09, py - h], foot = [px, py];
+    poly(ctx, [tip, left, foot], chapter.accent + 'a5');
+    poly(ctx, [tip, right, foot], chapter.stone[3]);
+    poly(ctx, [tip, [px + 0.5, py - h * 0.28], left], '#fff1fe68');
+  }
+
+  function landmark(ctx, x, y, z, chapter, tall) {
+    const [base, top, ivory, edge, dark] = chapter.stone;
+    shadow(ctx, x, y, z, 0.83);
+    if (chapter.id === 'moss') {
+      block(ctx, x - 0.52, y - 0.54, 1.04, 1.08, z, 10, [top, edge, dark]);
+      block(ctx, x - 0.33, y - 0.36, 0.66, 0.72, z + 10, tall ? 29 : 13, [ivory, top, edge]);
+      block(ctx, x - 0.48, y - 0.28, 0.9, 0.68, z + (tall ? 39 : 23), 4, [chapter.plant[1], chapter.plant[0], edge]);
+    } else if (chapter.id === 'forge') {
+      const h = tall ? 41 : 24;
+      block(ctx, x - 0.53, y - 0.51, 1.06, 1.02, z, 9, [chapter.metal[0], edge, dark]);
+      block(ctx, x - 0.36, y - 0.37, 0.72, 0.74, z + 9, h - 9, [base, edge, dark]);
+      block(ctx, x - 0.48, y - 0.45, 0.96, 0.9, z + h - 3, 5, [chapter.metal[1], chapter.metal[0], dark]);
+      for (let i = -1; i <= 1; i++) block(ctx, x + 0.37, y + i * 0.19 - 0.04, 0.045, 0.08, z + 12, Math.min(15, h - 13), ['#ffcb8e', '#e98956', edge]);
+    } else if (chapter.id === 'rime') {
+      block(ctx, x - 0.61, y - 0.57, 1.22, 1.14, z, 8, ['#c8e1df', edge, dark]);
+      prism(ctx, x - 0.13, y - 0.16, z + 7, tall ? 49 : 29, chapter);
+      prism(ctx, x + 0.38, y + 0.26, z + 6, tall ? 23 : 17, chapter);
+    } else {
+      const h = tall ? 39 : 23;
+      block(ctx, x - 0.48, y - 0.48, 0.96, 0.96, z, 8, [base, edge, dark]);
+      block(ctx, x - 0.19, y - 0.19, 0.38, 0.38, z + 8, h - 8, [top, edge, dark]);
+      prism(ctx, x, y, z + h - 4, tall ? 30 : 24, chapter);
+    }
+  }
+
   function prop(ctx, p, chapter) {
     const { x, y, kind, z = 0 } = p;
     const { stone, wood } = chapter;
     if (kind === 'cover') {
       shadow(ctx, x, y, z, 0.6);
       block(ctx, x - 0.42, y - 0.42, 0.84, 0.84, z, 13, [stone[1], stone[3], stone[4]]);
-      block(ctx, x - 0.29, y - 0.29, 0.58, 0.58, z + 13, 4, [stone[2], stone[0], stone[3]]);
+      if (chapter.id === 'forge') {
+        block(ctx, x - 0.43, y - 0.10, 0.86, 0.20, z + 13, 4, [chapter.metal[1], chapter.metal[0], stone[3]]);
+      } else if (chapter.id === 'rime') {
+        block(ctx, x - 0.41, y - 0.37, 0.80, 0.75, z + 13, 4, ['#bddee4', stone[1], stone[0]]);
+      } else if (chapter.id === 'dusk') {
+        prism(ctx, x - 0.1, y, z + 13, 13, chapter);
+      } else {
+        block(ctx, x - 0.42, y - 0.36, 0.73, 0.56, z + 13, 3, [chapter.plant[1], chapter.plant[0], stone[3]]);
+      }
+    } else if (kind === 'landmark') {
+      landmark(ctx, x, y, z, chapter, p.tall);
+    } else if (kind === 'prismRock') {
+      prism(ctx, x, y, z, 26, chapter);
+      prism(ctx, x + 0.32, y + 0.18, z, 15, chapter);
     } else if (kind === 'tree') {
       tree(ctx, x, y, z, chapter);
     } else if (kind === 'tower' || kind === 'beacon' || kind === 'pillar') {
@@ -126,7 +173,9 @@
     } else if (kind === 'rail') {
       const rx = x + (p.axis === 'y' ? 0.39 * p.side : 0);
       const ry = y + (p.axis === 'x' ? 0.39 * p.side : 0);
-      const colors = [wood[2], wood[1], wood[0]];
+      const colors = chapter.id === 'moss' ? [wood[2], wood[1], wood[0]] :
+        chapter.id === 'forge' ? [chapter.metal[0], stone[3], stone[4]] :
+        [chapter.accent + '9a', stone[1], stone[3]];
       block(ctx, rx - 0.09, ry - 0.09, 0.18, 0.18, 0, 15, colors);
       block(ctx, rx - (p.axis === 'x' ? 0.5 : 0.057), ry - (p.axis === 'y' ? 0.5 : 0.057), p.axis === 'x' ? 1 : 0.114, p.axis === 'y' ? 1 : 0.114, 9, 3, colors);
     } else {
@@ -138,9 +187,103 @@
     }
   }
 
+  function roadFace(ctx, t, chapter, z) {
+    const { x, y, road } = t;
+    const { axis, style, lane, edge } = road;
+    const alongX = axis === 'x';
+    const { stone, ground, metal, wood } = chapter;
+    function strip(a, b, length, width, paint) {
+      surface(ctx, x + (alongX ? a : b), y + (alongX ? b : a), alongX ? length : width,
+        alongX ? width : length, z, paint);
+    }
+    if (style === 'planks') {
+      strip(-0.5, -0.5, 1, 1, wood[0]);
+      for (let step = 0; step < 4; step++) {
+        const a = -0.49 + step * 0.25;
+        strip(a, -0.49, 0.226, 0.98, wood[noise(x, y, step + 7) > 0.43 ? 2 : 1]);
+        strip(a + 0.015, -0.39, 0.024, 0.79, '#f5dab032');
+      }
+      if (edge) strip(-0.5, lane < 0 ? -0.47 : 0.38, 1, 0.095, wood[0]);
+    } else if (style === 'causeway') {
+      strip(-0.5, -0.5, 1, 1, stone[3]);
+      strip(-0.47, -0.47, 0.94, 0.94, lane === 0 ? stone[1] : ground[1]);
+      if (lane === 0) strip(-0.12, -0.28, 0.24, 0.56, stone[2] + '72');
+      else strip(-0.38, -0.31, 0.33, 0.13, chapter.plant[1]);
+    } else if (chapter.id === 'forge') {
+      strip(-0.5, -0.5, 1, 1, stone[4]);
+      strip(-0.47, -0.47, 0.94, 0.94, style === 'tracks' ? stone[3] : stone[0]);
+      if (style === 'grate') {
+        for (let i = 0; i < 5; i++) strip(-0.43 + i * 0.19, -0.39, 0.082, 0.78, i % 2 ? '#cc724d' : '#703f43');
+      } else if (style === 'tracks' && lane === 0) {
+        strip(-0.43, -0.42, 0.14, 0.84, metal[0]);
+        strip(0.19, -0.42, 0.14, 0.84, metal[0]);
+        strip(-0.5, -0.32, 1, 0.075, metal[1]);
+        strip(-0.5, 0.27, 1, 0.075, metal[1]);
+      } else {
+        strip(-0.3, -0.34, 0.07, 0.07, metal[1]);
+        strip(0.3, 0.30, 0.07, 0.07, metal[1]);
+      }
+      if (edge) strip(-0.49, lane < 0 ? -0.47 : 0.38, 0.98, 0.082, '#ffae64');
+    } else if (chapter.id === 'rime') {
+      strip(-0.5, -0.5, 1, 1, stone[4]);
+      strip(-0.48, -0.48, 0.96, 0.96, style === 'rimeway' ? '#9bbece' : '#6ca5bc');
+      strip(-0.44, -0.42, 0.84, 0.05, '#daf5ed');
+      strip(-0.44, -0.34, style === 'truss' ? 0.18 : 0.55, 0.12, '#dbfffa58');
+      if (style === 'truss') strip(-0.12, -0.42, 0.21, 0.84, stone[3]);
+      if (edge) strip(-0.48, lane < 0 ? -0.47 : 0.37, 0.96, 0.09, '#d6f3e9');
+    } else {
+      strip(-0.5, -0.5, 1, 1, '#332b46');
+      strip(-0.47, -0.47, 0.94, 0.94, style === 'prism' ? '#664e7c' : '#524563');
+      if (lane === 0) {
+        strip(-0.49, -0.018, 0.98, 0.037, '#b5a5de');
+        strip(-0.12, -0.12, 0.24, 0.24, '#edcfeb');
+        strip(-0.064, -0.066, 0.13, 0.13, '#6a527f');
+      } else {
+        strip(-0.45, -0.35, 0.88, 0.035, '#866c99');
+        strip(-0.3, 0.22, 0.25, 0.04, '#c390b6');
+      }
+    }
+  }
+
+  function arenaFace(ctx, t, chapter, z) {
+    const { x, y, room } = t;
+    const { stone, ground, metal } = chapter;
+    const ax = Math.abs(x - room.cx), ay = Math.abs(y - room.cy);
+    const boundary = ax === Math.floor(room.rx) - 1 || ay === Math.floor(room.ry) - 1;
+    const r = noise(x, y);
+    const field = room.style % 2 === 0;
+    if (chapter.id === 'moss') {
+      if (boundary || r > 0.87) {
+        surface(ctx, x - 0.46, y - 0.46, 0.92, 0.27, z, ground[1]);
+        surface(ctx, x - 0.46, y - 0.19, 0.17, 0.37, z, ground[2]);
+      }
+      if (field && ax + ay === 3) surface(ctx, x - 0.17, y - 0.17, 0.34, 0.34, z, metal[1] + '7f');
+    } else if (chapter.id === 'forge') {
+      const seam = field ? ax % 4 === 0 : ay % 4 === 0;
+      if (boundary || seam) {
+        surface(ctx, x - 0.46, y - 0.46, 0.92, 0.92, z, stone[3]);
+        for (let j = -1; j <= 1; j++) surface(ctx, x - 0.36, y + j * 0.23 - 0.055, 0.72, 0.11, z, boundary ? metal[0] : '#a5523e');
+        surface(ctx, x - 0.43, y - 0.45, 0.10, 0.10, z, metal[1]);
+      } else if (r > 0.74) surface(ctx, x - 0.4, y - 0.4, 0.8, 0.10, z, '#e5a57554');
+    } else if (chapter.id === 'rime') {
+      if (boundary || (ax + 2 * ay + room.style) % 7 < 2) {
+        poly(ctx, [xy(x - 0.44, y - 0.43, z), xy(x + 0.33, y - 0.46, z), xy(x + 0.44, y + 0.22, z),
+          xy(x + 0.13, y + 0.42, z), xy(x - 0.45, y + 0.18, z)], boundary ? '#acc7ce' : '#aabec490');
+        surface(ctx, x - 0.4, y - 0.42, 0.65, 0.031, z, '#e5fff4');
+      }
+    } else {
+      const step = ax + ay;
+      if (boundary || step === (field ? 3 : 5) || (ax === ay && ax === 2)) {
+        surface(ctx, x - 0.43, y - 0.43, 0.86, 0.86, z, '#42334e');
+        surface(ctx, x - 0.35, y - 0.35, 0.7, 0.7, z, '#8a6d9b', '#be97c080');
+        surface(ctx, x - 0.105, y - 0.105, 0.21, 0.21, z, '#e4b0df');
+      }
+    }
+  }
+
   function drawTile(ctx, t, map) {
     const { x, y, room, kind, z = 0 } = t;
-    const { stone, ground, wood, metal } = map.chapter;
+    const { stone, ground, wood } = map.chapter;
     const r = noise(x, y);
     const bridge = kind.startsWith('bridge');
     const trail = kind === 'trail' || kind === 'bank';
@@ -169,47 +312,19 @@
     }
 
     surface(ctx, x - 0.505, y - 0.505, 1.01, 1.01, z, bridge ? wood[0] : top);
-    if (bridge) {
-      for (let i = 0; i < 3; i++) {
-        const a = i / 3 - 0.48;
-        const alongX = kind === 'bridgeX';
-        surface(ctx, x + (alongX ? a : -0.49), y + (alongX ? -0.49 : a), alongX ? 0.3 : 0.98, alongX ? 0.98 : 0.3, z, wood[noise(x, y, i + 7) > 0.68 ? 2 : 1]);
-      }
+    if (t.road) {
+      roadFace(ctx, t, map.chapter, z);
     } else {
       if (!trail) {
-        surface(ctx, x - 0.47, y - 0.47, 0.94, 0.94, z, top, '#14252b60');
-        surface(ctx, x - 0.445, y - 0.444, 0.87, 0.05, z, '#ffffff25');
+        surface(ctx, x - 0.48, y - 0.48, 0.96, 0.96, z, top, '#16242a4d');
+        surface(ctx, x - 0.44, y - 0.45, 0.83, 0.034, z, '#fff2cf32');
       }
-      if (room) {
-        const ax = Math.abs(x - room.cx), ay = Math.abs(y - room.cy);
-        if (ax === Math.floor(room.rx) - 1 || ay === Math.floor(room.ry) - 1) {
-          surface(ctx, x - 0.42, y - 0.42, 0.84, 0.84, z, room.type === 'boss' ? stone[3] : ground[0]);
-          if ((ax + ay) % 2 === 0) surface(ctx, x - 0.11, y - 0.11, 0.22, 0.22, z, metal[1]);
-        }
-        const ring = room.type === 'boss' ? 4 : 2;
-        const motif = room.style === 0 ? ax + ay === ring :
-          room.style === 1 ? (ax === 1 || ay === 1) && ax + ay < 5 :
-          room.style === 2 ? ax === ay && ax > 0 && ax < 4 :
-          (ax === 0 || ay === 0) && (ax + ay) % 2 === 0;
-        if (motif || (ax === 0 && ay === 0)) {
-          surface(ctx, x - 0.31, y - 0.31, 0.62, 0.62, z, stone[3]);
-          surface(ctx, x - 0.25, y - 0.25, 0.51, 0.51, z, metal[0]);
-          surface(ctx, x - 0.11, y - 0.11, 0.22, 0.22, z, metal[1]);
-          surface(ctx, x - 0.23, y - 0.23, 0.45, 0.035, z, '#fff8ca66');
-        } else if (r > 0.91 && ax + ay > 4) {
-          surface(ctx, x - 0.43, y - 0.43, 0.24, 0.13, z, ground[2]);
-          surface(ctx, x - 0.43, y - 0.3, 0.12, 0.17, z, ground[1]);
-        }
-      } else if (kind === 'start' && r < 0.19) {
-        surface(ctx, x - 0.37, y - 0.38, 0.51, 0.6, z, ground[1]);
-      } else if (kind === 'trail' && !rim && r > 0.25) {
-        surface(ctx, x - 0.36, y - 0.37, 0.7, 0.74, z, ground[2]);
-        surface(ctx, x - 0.34, y - 0.35, 0.67, 0.05, z, '#ffffff3d');
-      }
-      for (let i = 0; i < 4; i++) {
+      if (room) arenaFace(ctx, t, map.chapter, z);
+      else if (kind === 'start' && r < 0.22) surface(ctx, x - 0.37, y - 0.38, 0.51, 0.6, z, ground[1]);
+      for (let i = 0; i < 3; i++) {
         const px = x - 0.41 + noise(x, y, i * 2 + 10) * 0.74;
         const py = y - 0.41 + noise(x, y, i * 2 + 11) * 0.74;
-        surface(ctx, px, py, 0.045 + noise(y, x, i + 17) * 0.14, 0.04 + i % 3 * 0.025, z, i % 3 === 0 ? '#eff6d925' : '#16282728');
+        surface(ctx, px, py, 0.065 + noise(y, x, i + 17) * 0.13, 0.048, z, i === 0 ? '#eff6d928' : '#16282726');
       }
     }
   }
@@ -257,15 +372,35 @@
     gradient.addColorStop(1, colors[0]);
     ctx.fillStyle = gradient;
     ctx.fillRect(left, top, right - left, bottom - top);
-    const row = 23, col = 61;
+    const { id } = map.chapter;
+    const row = id === 'rime' ? 33 : 24, col = id === 'forge' ? 48 : 61;
     for (let y = Math.floor(top / row); y <= bottom / row; y++) {
       for (let x = Math.floor(left / col) - 1; x <= right / col; x++) {
         const n = noise(x, y, 10);
-        const px = x * col + n * 42 + Math.sin(time * 0.6 + n * 14) * 7;
-        const py = y * row + noise(x, y, 11) * 16;
-        ctx.fillStyle = n > 0.56 ? colors[3] + '48' : colors[3] + '25';
-        ctx.fillRect(Math.floor(px), Math.floor(py), 8 + Math.floor(n * 31), n > 0.65 ? 2 : 1);
-        if (n > 0.77) ctx.fillRect(Math.floor(px - 7), Math.floor(py + 4), 5, 1);
+        let px = Math.floor(x * col + n * 42 + Math.sin(time * 0.6 + n * 14) * 7);
+        let py = Math.floor(y * row + noise(x, y, 11) * 16);
+        if (id === 'moss') {
+          ctx.fillStyle = colors[3] + (n > 0.56 ? '52' : '25');
+          ctx.fillRect(px, py, 9 + Math.floor(n * 28), 1);
+          if (n > 0.7) ctx.fillRect(px - 6, py + 4, 7, 2);
+        } else if (id === 'forge') {
+          ctx.fillStyle = '#e877524f';
+          ctx.fillRect(px, py, 17 + Math.floor(n * 29), 3);
+          ctx.fillStyle = '#ffa065aa';
+          if (n > 0.55) ctx.fillRect(px + 3, py, 14, 1);
+          if (n > 0.85) ctx.fillRect(px + 4, py - Math.round((time * 8 + n * 20) % 23), 2, 3);
+        } else if (id === 'rime') {
+          px += Math.round(Math.sin(time * 1.4 + y) * 15);
+          py += Math.round(time * 8 + n * 11) % 19;
+          ctx.fillStyle = n > 0.74 ? '#e1f4ea84' : '#b0d4ed36';
+          ctx.fillRect(px, py, n > 0.72 ? 2 : 1, n > 0.72 ? 2 : 1);
+          if (n > 0.86) ctx.fillRect(px - 19, py - 7, 12, 1);
+        } else {
+          const pulse = Math.sin(time * 1.3 + n * 23);
+          ctx.fillStyle = pulse > 0.35 ? '#efd0f49c' : '#a88cdd52';
+          ctx.fillRect(px, py, n > 0.7 ? 2 : 1, 2);
+          if (n > 0.82) ctx.fillRect(px - 2, py + 1, 6, 1);
+        }
       }
     }
   }
@@ -293,24 +428,74 @@
   function gate(ctx, door, chapter, blocked, time) {
     const [px, py] = xy(door.x, door.y);
     const alongX = door.axis === 'x';
-    const color = door.room.cleared ? '#a5e9ae' : blocked ? '#ffd18c' : chapter.accent;
-    surface(ctx, door.x - (alongX ? 1.5 : 0.125), door.y - (alongX ? 0.125 : 1.5), alongX ? 3 : 0.25, alongX ? 0.25 : 3, 0.25, color);
-    if (blocked) {
-      ctx.save();
-      ctx.globalAlpha = 0.14 + (Math.sin(time * 2.8) + 1) * 0.045;
-      const ax = door.x - (alongX ? 1.48 : 0), ay = door.y - (alongX ? 0 : 1.48);
-      const bx = door.x + (alongX ? 1.48 : 0), by = door.y + (alongX ? 0 : 1.48);
-      poly(ctx, [xy(ax, ay, 0), xy(bx, by, 0), xy(bx, by, 24), xy(ax, ay, 24)], color);
-      ctx.restore();
-      for (let i = -2; i <= 2; i++) {
-        const x = door.x + (alongX ? i * 0.56 : 0), y = door.y + (alongX ? 0 : i * 0.56);
-        block(ctx, x - 0.045, y - 0.045, 0.09, 0.09, 0, 24, [color, '#f5b568', '#a4765d']);
+    const { stone, metal, wood } = chapter;
+    const target = blocked ? 1 : 0;
+    door.closure = (door.closure ?? target) + (target - (door.closure ?? target)) * 0.28;
+    const closed = door.closure;
+    const color = blocked ? chapter.accent : door.room.cleared ? '#a9d4a1' : chapter.metal[1];
+    const point = (u, h, v = 0) => xy(door.x + (alongX ? u : v), door.y + (alongX ? v : u), h);
+    const box = (u, v, width, depth, base, height, colors) => {
+      block(ctx, door.x + (alongX ? u : v), door.y + (alongX ? v : u),
+        alongX ? width : depth, alongX ? depth : width, base, height, colors);
+    };
+    box(-1.6, -0.17, 3.2, 0.34, 0, 3, [stone[2], stone[3], stone[4]]);
+    if (chapter.id === 'moss') {
+      for (const side of [-1, 1]) {
+        const u = side * 1.54 - 0.12;
+        box(u, -0.25, 0.32, 0.51, 0, 29, [stone[1], stone[3], stone[4]]);
+        box(u - 0.06, -0.32, 0.44, 0.63, 27, 6, [chapter.plant[1], wood[1], stone[3]]);
+      }
+      if (closed > 0.015) {
+        const floor = (1 - closed) * 25;
+        for (let i = 0; i < 8; i++) {
+          const u = -1.36 + i * 0.34;
+          box(u, -0.10, 0.25, 0.23, floor, 24 * closed, [wood[2], wood[1], wood[0]]);
+        }
+        box(-1.42, -0.16, 2.84, 0.36, floor + 16 * closed, 4, [metal[0], wood[1], stone[3]]);
+      }
+    } else if (chapter.id === 'forge') {
+      box(-1.91, -0.25, 0.45, 0.55, 0, 24, [metal[0], stone[3], stone[4]]);
+      box(1.46, -0.25, 0.45, 0.55, 0, 24, [metal[0], stone[3], stone[4]]);
+      for (const side of [-1, 1]) {
+        const u = side < 0 ? -1.47 - (1 - closed) * 1.23 : (1 - closed) * 1.23;
+        if (closed <= 0.015) continue;
+        box(u, -0.18, 1.45 * closed, 0.42, 3, 22, [metal[0], stone[0], stone[4]]);
+        for (let i = 0; i < 3; i++) {
+          const j = u + i * 0.41 * closed;
+          box(j, -0.23, 0.22 * closed, 0.52, 6, 4, ['#ffd08d', '#d38250', stone[3]]);
+        }
+      }
+      box(-1.95, -0.24, 3.9, 0.47, 26, 5, [metal[1], metal[0], stone[4]]);
+    } else if (chapter.id === 'rime') {
+      for (const u of [-1.55, 1.55]) {
+        prism(ctx, door.x + (alongX ? u : 0), door.y + (alongX ? 0 : u), 2, 30, chapter);
+      }
+      if (closed > 0.015) for (let i = -3; i <= 3; i++) {
+        const u = i * 0.4;
+        const height = (25 + (3 - Math.abs(i)) * 3 + (i % 2) * 2) * closed;
+        const tip = point(u + 0.045, height);
+        poly(ctx, [point(u - 0.24, 3), tip, point(u + 0.04, 5)], '#ddf5f0d7');
+        poly(ctx, [tip, point(u + 0.24, 3), point(u + 0.04, 5)], '#68adcadb');
+      }
+    } else {
+      for (const side of [-1, 1]) {
+        const u = side * 1.53;
+        box(u - 0.15, -0.22, 0.31, 0.44, 0, 22, [stone[1], stone[3], stone[4]]);
+        prism(ctx, door.x + (alongX ? u : 0), door.y + (alongX ? 0 : u), 22, 16, chapter);
+      }
+      if (closed > 0.015) {
+        poly(ctx, [point(-1.4, 3), point(1.4, 3), point(1.4, 29 * closed), point(-1.4, 29 * closed)], '#b493ed58');
+        for (let i = -2; i <= 2; i++) {
+          const u = i * 0.52, h = (16 + Math.sin(time * 4 + i * 0.9) * 3) * closed;
+          poly(ctx, [point(u, h - 8 * closed), point(u + 0.17, h), point(u, h + 8 * closed), point(u - 0.17, h)],
+            '#e9c3f1', '#7e6996');
+        }
       }
     }
     const end = door.room.type === 'exit' || door.room.type === 'boss';
     const detail = door.room.cleared ? '' : end ? blocked ? '清理前一间' : '已开放' :
       blocked ? '战斗中' : door.room.type === 'special' ? '可选挑战' : '';
-    label(ctx, px, py - 42, door.room.name, detail, color);
+    if (!door.room.cleared || end) label(ctx, px, py - 53, door.room.name, detail, color);
   }
 
   function signal(ctx, room, chapter, time) {

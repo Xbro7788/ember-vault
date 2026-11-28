@@ -459,40 +459,49 @@ oellhlhhsdeellsdoo
     const aimX = Math.cos(pose.angle), aimY = Math.sin(pose.angle);
     const face = Math.abs(aimX) < 0.22 ? pose.moveFace : Math.sign(aimX);
     const profile = Math.abs(aimX) > 0.54 ? 'side' : aimY < 0 ? 'back' : 'front';
-    const stride = Math.sin(pose.phase), gait = pose.pace;
-    const step = stride * gait * 4.4;
-    const heel = Math.cos(pose.phase) * gait;
-    const dash = pose.dash * 3.8;
-    const hip = stride * gait * 0.62;
-    const torso = dash * 0.82 + hip - pose.recoil * 0.66;
-    const bob = -Math.abs(step) * 0.45 - pose.recoil * 0.6 - dash * 0.13;
+    const gait = pose.pace;
+    const travel = pose.travelX * face;
+    const lift = pose.travelY;
+    const dash = pose.dash;
+    const torso = travel * (dash * 4.1 + gait * 0.85) - pose.recoil * 0.85;
+    const bob = -Math.cos(pose.phase * 2) * gait * 0.55 + dash * 1.8 - pose.recoil * 0.52;
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y));
     ctx.scale(unit * face, unit);
     ctx.globalAlpha *= pose.alpha;
     ctx.imageSmoothingEnabled = false;
     for (const side of [-1, 1]) {
-      const up = Math.max(0, side * heel) * 2.35;
-      const toe = side * 2.4 + side * step - dash;
-      line(ctx, torso + side * 2.2, -5 + bob, (torso + toe) * 0.5, -3.3 - up, '#2a474c', 3);
-      line(ctx, (torso + toe) * 0.5, -3.3 - up, toe, -1.5 - up, side === 1 ? '#638474' : '#455e5c', 2);
-      foot(ctx, toe, -up, side === 1);
-      if (up < 0.6) pixel(ctx, toe + 0.5, -1, 2, 1, '#bc9471');
+      const cycle = ((pose.phase / (Math.PI * 2) + (side > 0 ? 0.5 : 0)) % 1 + 1) % 1;
+      const planted = cycle < 0.56;
+      const swing = (cycle - 0.56) / 0.44;
+      const reach = gait * 3.9 * (planted ? 1 - cycle / 0.28 : -Math.cos(swing * Math.PI));
+      const raised = planted ? 0 : Math.sin(swing * Math.PI) * 2.1 * gait;
+      const toe = side * 2.5 + travel * (reach - dash * (side === 1 ? 2.2 : 5.1));
+      const heel = raised - lift * reach * 0.62 + dash * (side === 1 ? 0.45 : 1.35);
+      const kneeX = (torso + side * 2.25 + toe) * 0.5 + travel * (raised * 0.78 + dash * 1.15);
+      const kneeY = -3.35 - raised * 0.62;
+      line(ctx, torso + side * 2.1, -5.1 + bob, kneeX, kneeY, '#263e46', 3);
+      line(ctx, kneeX, kneeY, toe, -1.55 - heel, side === 1 ? '#6e907e' : '#506769', 2);
+      foot(ctx, toe, -heel, side === 1);
+      if (planted) pixel(ctx, toe + travel, -0.8 - heel, 2, 1, '#bc9471');
     }
 
-    const length = 7 + gait * 4 + dash;
+    const length = 7 + gait * 4 + dash * 5;
+    const drift = gait < 0.15 && dash < 0.1 ? 1 : Math.max(0.2, Math.abs(travel)) * (travel < 0 ? -1 : 1);
     for (let i = 0; i < length; i++) {
       const section = i / length;
-      const sx = torso - 3 - i * 0.84;
+      const sx = torso - 3 - i * 0.84 * drift;
       const sy = -13.9 + bob + Math.sin(pose.time * 9.5 - section * 2.7) * section * (2 + gait * 2) + section * 2;
       pixel(ctx, sx, sy, 2, section < 0.8 ? 3 : 2, '#8a4650');
       pixel(ctx, sx, sy, 2, 1, section < 0.72 ? '#ec9869' : '#bd5d56');
     }
 
-    const xStart = torso + 1.7 - pose.recoil * 1.4;
-    const waist = -11.4 + bob - aimY * 0.68;
-    const kx = aimX * face, ky = aimY;
-    const barrel = Math.max(6, pose.barrel / unit - pose.recoil * 1.58);
+    const drop = dash * (pose.flash ? 0.45 : 2.4);
+    const angle = pose.angle - pose.recoil * face * 0.105 + dash * face * 0.15;
+    const kx = Math.cos(angle) * face, ky = Math.sin(angle);
+    const xStart = torso + 1.65 - pose.recoil * kx * 1.55;
+    const waist = -11.65 + bob - aimY * 0.76 + drop - pose.recoil * 0.48;
+    const barrel = Math.max(6, pose.barrel / unit - pose.recoil * 0.7);
     const endX = xStart + kx * barrel, endY = waist + ky * barrel;
     const drawWeapon = () => {
       line(ctx, xStart - kx * 2, waist - ky * 2, endX, endY, '#24343d', pose.weaponId === 1 ? 4 : 3);
@@ -502,17 +511,21 @@ oellhlhhsdeellsdoo
       pixel(ctx, xStart + kx * 2, waist + ky * 2 + 1, 2, 2, '#c79a75');
       if (!pose.flash) return;
       const fx = endX + kx * 2, fy = endY + ky * 2;
-      line(ctx, fx, fy, fx + kx * 3.4, fy + ky * 3.4, '#fff3b2', 2);
-      line(ctx, fx - ky * 2.5, fy + kx * 2.5, fx + ky * 2.5, fy - kx * 2.5, pose.weapon.color);
+      const width = pose.weaponId === 1 ? 4 : pose.weaponId === 2 ? 1.55 : 2.55;
+      const reach = pose.weaponId === 2 ? 6.1 : 3.4;
+      line(ctx, fx, fy, fx + kx * reach, fy + ky * reach, '#fff3b2', 2);
+      line(ctx, fx - ky * width, fy + kx * width, fx + ky * width, fy - kx * width, pose.weapon.color);
       pixel(ctx, fx, fy, 2, 2, '#fff6d8');
     };
     if (profile === 'back') drawWeapon();
     use(ctx, heroes[profile], -2 + bob, torso);
     if (profile !== 'back') {
       if (Math.sin(pose.time * 3.2) > 0.987) pixel(ctx, torso + (profile === 'side' ? 2 : -2), -16 + bob, 4, 1, '#815653');
-      const elbow = torso + 4 + kx * 1.8, elbowY = -11 + bob + gait * Math.sin(pose.phase) * 0.8;
-      line(ctx, torso + 3, -12 + bob, elbow, elbowY, '#486e68', 3);
-      line(ctx, elbow, elbowY, xStart + kx * 3, waist + ky * 3 + 1, '#799a80', 2);
+      const elbow = torso + 4 + kx * 1.8, elbowY = -10.5 + bob + drop * 0.25;
+      const handX = xStart + kx * 3, handY = waist + ky * 3 + 1;
+      line(ctx, torso + 2.9, -13 + bob, elbow, elbowY, '#385f63', 3);
+      line(ctx, elbow, elbowY, handX, handY, '#779b85', 2);
+      pixel(ctx, handX, handY, 2, 2, '#dfbb91');
       drawWeapon();
     }
     ctx.restore();

@@ -35,12 +35,21 @@ function reachable(map, closed = []) {
 
 test('generated layouts vary, event rooms stay rare and doors cannot be bypassed', () => {
   const types = new Set(), routes = new Set(), layouts = new Set(), modes = new Set(), waves = new Set();
-  let rareFloors = 0, lootFloors = 0, total = 0;
+  const materials = new Map();
+  let rareFloors = 0, lootFloors = 0, total = 0, widened = 0;
   for (let floor = 1; floor <= 9; floor++) {
     for (let seed = 0; seed < 120; seed++) {
       const map = create(floor, seed);
       const available = reachable(map);
       assert.equal(available.size, map.tiles.size, `floor ${floor}, seed ${seed}`);
+      const used = materials.get(map.chapter.id) || new Set();
+      for (const tile of map.tiles.values()) {
+        if (!tile.road) continue;
+        assert.ok(map.chapter.roads.includes(tile.road.style));
+        used.add(tile.road.style);
+        if (Math.abs(tile.road.lane) === 2) widened++;
+      }
+      materials.set(map.chapter.id, used);
       const end = map.endGate.room;
       assert.equal(end.type, floor % 3 === 0 ? 'boss' : 'exit');
       assert.equal(map.guard.type, 'combat');
@@ -73,7 +82,7 @@ test('generated layouts vary, event rooms stay rare and doors cannot be bypassed
         }
       }
       for (const prop of map.props) {
-        if (prop.kind === 'tree' || prop.kind === 'crystal') assert.ok(!map.has(prop.x, prop.y));
+        if (['tree', 'crystal', 'prismRock', 'kiln'].includes(prop.kind)) assert.ok(!map.has(prop.x, prop.y));
       }
       for (const cover of map.covers) assert.equal(map.tiles.get(key(Math.round(cover.x), Math.round(cover.y))).room.type, 'combat');
       const rare = map.caches.filter(event => !['armory', 'chest'].includes(event.type));
@@ -93,6 +102,9 @@ test('generated layouts vary, event rooms stay rare and doors cannot be bypassed
   }
   assert.ok(layouts.size > 800);
   assert.equal(routes.size, 4);
+  assert.equal(materials.size, 4);
+  assert.ok([...materials.values()].every(styles => styles.size >= 2));
+  assert.ok(widened > 0);
   assert.deepEqual([...waves].sort(), [3, 4, 5]);
   assert.deepEqual([...modes].sort(), ['crossfire', 'duel', 'hold', 'waves']);
   assert.deepEqual([...types].sort(), ['ambush', 'armory', 'bargain', 'beacon', 'chest', 'forge', 'relay', 'salvage', 'shrine', 'statues', 'survival']);

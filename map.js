@@ -9,7 +9,7 @@
 
   const chapters = [
     {
-      name: '苔潮水闸', en: 'MOSSWATER LOCKS', accent: '#a5e9ae', fog: '#153b37',
+      id: 'moss', roads: ['planks', 'causeway', 'planks'], name: '苔潮水闸', en: 'MOSSWATER LOCKS', accent: '#a5e9ae', fog: '#153b37',
       water: ['#102729', '#20413f', '#2b6460', '#77b0a5'],
       stone: ['#64756a', '#7f8b78', '#afb099', '#475951', '#314641'],
       ground: ['#486448', '#5d7953', '#72905f', '#29473b'],
@@ -17,7 +17,7 @@
       boss: '沉钟庭'
     },
     {
-      name: '赤砂输炉', en: 'COPPERFALL FOUNDRY', accent: '#ffd092', fog: '#482c2b',
+      id: 'forge', roads: ['grate', 'tracks', 'rivets'], name: '赤砂输炉', en: 'COPPERFALL FOUNDRY', accent: '#ffd092', fog: '#482c2b',
       water: ['#281c26', '#4c292d', '#8d453a', '#e49959'],
       stone: ['#806054', '#a4765d', '#d2a47b', '#65413c', '#3f2930'],
       ground: ['#684144', '#92594a', '#b87b51', '#4a3035'],
@@ -25,7 +25,7 @@
       boss: '铜日炉心'
     },
     {
-      name: '雪脊观测站', en: 'RIMEGLASS OBSERVATORY', accent: '#b2f2f6', fog: '#253b54',
+      id: 'rime', roads: ['glass', 'rimeway', 'truss'], name: '雪脊观测站', en: 'RIMEGLASS OBSERVATORY', accent: '#b2f2f6', fog: '#253b54',
       water: ['#152536', '#263f55', '#48728a', '#9ac6dc'],
       stone: ['#718997', '#94aeb4', '#d8e1d9', '#586e7d', '#354759'],
       ground: ['#708488', '#9babaf', '#c2d0cc', '#546e7a'],
@@ -33,7 +33,7 @@
       boss: '极星穹台'
     },
     {
-      name: '暮辉棱井', en: 'DUSKGLASS VAULT', accent: '#f1c7ff', fog: '#342a4a',
+      id: 'dusk', roads: ['inlay', 'prism', 'inlay'], name: '暮辉棱井', en: 'DUSKGLASS VAULT', accent: '#f1c7ff', fog: '#342a4a',
       water: ['#20192c', '#362845', '#65456f', '#b887c9'],
       stone: ['#756081', '#9a7d9e', '#ccb0c3', '#51425f', '#372d49'],
       ground: ['#5a496a', '#765e86', '#9276a0', '#4a3a5a'],
@@ -180,13 +180,38 @@
       }
     }
 
-    function segment(a, b, bridge = false) {
+    function segment(a, b, road, wideAt) {
       const dx = Math.sign(b.x - a.x), dy = Math.sign(b.y - a.y);
       const length = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
       if (!length) return;
       for (let i = 0; i <= length; i++) {
-        const kind = bridge && i > 0 && i < length ? dx ? 'bridgeX' : 'bridgeY' : 'trail';
-        pad(a.x + dx * i, a.y + dy * i, Math.abs(dy), Math.abs(dx), kind);
+        const width = wideAt?.(i) ? 2 : 1;
+        const cx = a.x + dx * i, cy = a.y + dy * i;
+        for (let lane = -width; lane <= width; lane++) {
+          const x = cx + Math.abs(dy) * lane, y = cy + Math.abs(dx) * lane;
+          tiles.set(key(x, y), { x, y, kind: road.bridge ? dx ? 'bridgeX' : 'bridgeY' : 'trail',
+            road: { style: road.style, axis: dx ? 'x' : 'y', lane, edge: Math.abs(lane) === width } });
+        }
+      }
+    }
+
+    function connect(a, b, fromRoom, toRoom) {
+      const horizontal = a.y === b.y;
+      const dx = Math.sign(b.x - a.x), dy = Math.sign(b.y - a.y);
+      const length = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+      const begin = Math.ceil((horizontal ? fromRoom?.rx : fromRoom?.ry) ?? 3.5) + 2;
+      const end = length - Math.ceil((horizontal ? toRoom?.rx : toRoom?.ry) ?? 3.5) - 2;
+      const point = (step, offset = 0) => ({ x: a.x + dx * step + Math.abs(dy) * offset,
+        y: a.y + dy * step + Math.abs(dx) * offset });
+      const style = chapter.roads[int(0, chapter.roads.length - 1)];
+      const road = { style, bridge: style !== 'causeway' && style !== 'rivets' && style !== 'rimeway' };
+      const shape = rng();
+      if (end - begin >= 6 && shape < 0.4) {
+        const jog = int(2, 3) * (rng() < 0.5 ? -1 : 1);
+        const turns = [a, point(begin), point(begin, jog), point(end, jog), point(end), b];
+        for (let i = 1; i < turns.length; i++) segment(turns[i - 1], turns[i], road);
+      } else {
+        segment(a, b, road, i => shape > 0.62 && i >= begin && i <= end && end - begin >= 2);
       }
     }
 
@@ -239,7 +264,7 @@
     for (const [from, to] of edges) {
       const a = positions[from], b = positions[to];
       const horizontal = a.y === b.y;
-      segment(a, b, rng() < 0.36);
+      connect(a, b, byId.get(from), byId.get(to));
       for (const [id, point, other] of [[from, a, b], [to, b, a]]) {
         const room = byId.get(id);
         if (!room || (room.type === 'special' && !['ambush', 'survival'].includes(room.event?.type))) continue;
@@ -248,9 +273,6 @@
         const gate = { x: point.x + dx * room.rx, y: point.y + dy * room.ry, axis: dx ? 'y' : 'x', length: 3, room };
         doors.push(gate);
         if (id === goal) endGate = gate;
-        for (const side of [-1, 1]) {
-          props.push({ x: gate.x + dy * side * 1.85, y: gate.y + dx * side * 1.85, kind: 'beacon' });
-        }
       }
     }
 
@@ -258,7 +280,9 @@
     for (const room of rooms) {
       pad(room.cx, room.cy, Math.floor(room.rx), Math.floor(room.ry), 'arena', room);
       for (const [dx, dy] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
-        props.push({ x: room.cx + dx * room.rx, y: room.cy + dy * room.ry, kind: room.type === 'boss' ? 'tower' : 'pillar' });
+        if (dx === dy && room.type !== 'boss' && room.style % 2) continue;
+        props.push({ x: room.cx + dx * room.rx, y: room.cy + dy * room.ry,
+          kind: 'landmark', tall: room.type === 'boss' });
       }
     }
 
@@ -275,12 +299,12 @@
     }
 
     const banks = new Map();
-    for (const { x, y, kind } of tiles.values()) {
+    for (const { x, y, kind, road } of tiles.values()) {
       if (kind.startsWith('bridge')) {
         const alongX = kind === 'bridgeX';
         for (const side of [-1, 1]) {
           if (!tiles.has(key(x + (alongX ? 0 : side), y + (alongX ? side : 0)))) {
-            props.push({ x, y, kind: 'rail', axis: alongX ? 'x' : 'y', side });
+            props.push({ x, y, kind: 'rail', axis: alongX ? 'x' : 'y', side, material: road?.style });
           }
         }
         continue;
@@ -296,8 +320,8 @@
     for (const bank of banks.values()) {
       const roll = rng();
       if (roll > 0.24) continue;
-      const plant = chapterIndex % 2 === 0 ? 'tree' : 'crystal';
-      const kind = roll < 0.045 && !tiles.has(key(bank.x + 1, bank.y + 1)) &&
+      const plant = ['tree', 'kiln', 'crystal', 'prismRock'][chapterIndex];
+      const kind = roll < 0.052 && !tiles.has(key(bank.x + 1, bank.y + 1)) &&
         !props.some((p) => Math.hypot(p.x - bank.x, p.y - bank.y) < 2.4) ? plant : 'grass';
       props.push({ x: bank.x, y: bank.y, kind, z: bank.z });
     }

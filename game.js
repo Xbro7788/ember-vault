@@ -65,6 +65,8 @@
     constructor() {
       this.enabled = true;
       this.ctx = null;
+      this.noiseBuffer = null;
+      this.lastImpact = -1;
     }
     init() {
       if (!this.ctx) {
@@ -89,10 +91,62 @@
       osc.start(t);
       osc.stop(t + duration);
     }
+    texture(duration, center, volume) {
+      if (!this.enabled) return;
+      this.init();
+      if (!this.ctx) return;
+      if (!this.noiseBuffer) {
+        const frames = Math.ceil(this.ctx.sampleRate * 0.2);
+        this.noiseBuffer = this.ctx.createBuffer(1, frames, this.ctx.sampleRate);
+        const samples = this.noiseBuffer.getChannelData(0);
+        for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+      }
+      const from = this.ctx.currentTime;
+      const source = this.ctx.createBufferSource(), filter = this.ctx.createBiquadFilter(), gain = this.ctx.createGain();
+      source.buffer = this.noiseBuffer;
+      filter.type = 'bandpass';
+      filter.frequency.value = center;
+      filter.Q.value = 0.72;
+      gain.gain.setValueAtTime(volume, from);
+      gain.gain.exponentialRampToValueAtTime(0.0001, from + duration);
+      source.connect(filter).connect(gain).connect(this.ctx.destination);
+      source.start(from);
+      source.stop(from + duration);
+    }
+
+    weapon(id, blocked) {
+      if (blocked) { this.tone(180, 0.038, 'triangle', 0.02, -40); return; }
+      if (id === 1) {
+        this.texture(0.11, 720, 0.14);
+        this.tone(126, 0.09, 'triangle', 0.09, -72);
+      } else if (id === 2) {
+        this.texture(0.095, 1930, 0.11);
+        this.tone(250, 0.12, 'triangle', 0.075, -150);
+      } else {
+        this.texture(0.058, 1320, 0.093);
+        this.tone(177, 0.062, 'triangle', 0.073, -101);
+      }
+    }
+
+    impact(kind) {
+      if (!this.enabled) return;
+      this.init();
+      if (!this.ctx || this.ctx.currentTime - this.lastImpact < 0.038) return;
+      this.lastImpact = this.ctx.currentTime;
+      if (kind === 'shield') {
+        this.tone(784, 0.095, 'triangle', 0.045, -250);
+        this.texture(0.061, 2400, 0.06);
+      } else if (kind === 'heavy') {
+        this.tone(142, 0.11, 'triangle', 0.08, -67);
+        this.texture(0.085, 970, 0.11);
+      } else {
+        this.tone(153, 0.048, 'triangle', 0.038, -55);
+        this.texture(0.043, 1180, 0.05);
+      }
+    }
+
     play(name) {
       if (!this.enabled) return;
-      if (name === 'shoot') this.tone(240, 0.055, 'square', 0.018, -120);
-      if (name === 'hit') this.tone(110, 0.06, 'sawtooth', 0.025, -50);
       if (name === 'hurt') this.tone(90, 0.18, 'sawtooth', 0.05, -45);
       if (name === 'dash') this.tone(180, 0.13, 'triangle', 0.04, 420);
       if (name === 'xp') this.tone(620, 0.045, 'sine', 0.018, 180);
@@ -140,6 +194,9 @@
   let choosingUpgrade = false;
   let toastTimer = 0;
   let shake = 0;
+  let cameraKickX = 0, cameraKickY = 0;
+  let hitStop = 0, hitStopReset = 0;
+  let impacts = [];
   let autoFire = true;
   let camX = 0;
   let camY = 0;
@@ -186,7 +243,7 @@
       level: 1, xp: 0, xpNext: 24, shards: 0, kills: 0,
       fireCd: 0, dashCd: 0, dashTime: 0, dashX: 1, dashY: 0,
       invuln: 0, hitFlash: 0, fireFlash: 0, moving: false, face: 1, inSpore: false,
-      recoil: 0, ghostCd: 0, ghosts: [], stepPhase: 0, posePace: 0, dustCd: 0,
+      recoil: 0, ghostCd: 0, ghosts: [], stepPhase: 0, posePace: 0, dashBlend: 0, travelX: 0, travelY: 0,
       weapon: 0, arsenal: [0], aim: 0, aimPose: 0, blessing: null, ward: false, emberShots: 0, upgrades: {}
     };
   }
@@ -360,12 +417,17 @@
     spawns = [];
     hazards = [];
     mapEffects = [];
+    impacts = [];
+    hitStop = hitStopReset = 0;
+    cameraKickX = cameraKickY = 0;
     toastTimer = 0;
     ui.toast.classList.remove('show');
     player.vx = 0;
     player.vy = 0;
     player.dashTime = 0;
     player.posePace = 0;
+    player.dashBlend = 0;
+    player.travelX = player.travelY = 0;
     player.ghosts = [];
     player.inSpore = false;
     player.invuln = 1;
@@ -609,7 +671,16 @@
       if (toastTimer <= 0) ui.toast.classList.remove('show');
     }
     updateParticles(dt);
+    const damping = Math.exp(-dt * 17);
+    shake *= damping;
+    cameraKickX *= damping;
+    cameraKickY *= damping;
     if (state !== 'playing') return;
+    hitStopReset = Math.max(0, hitStopReset - dt);
+    if (hitStop > 0) {
+      hitStop = Math.max(0, hitStop - dt);
+      return;
+    }
 
     runTime += dt;
     if (bossDefeated && !exitPortal) {
@@ -668,14 +739,9 @@
     player.invuln = Math.max(0, player.invuln - dt);
     player.hitFlash = Math.max(0, player.hitFlash - dt);
     player.fireFlash = Math.max(0, player.fireFlash - dt);
-    player.recoil = Math.max(0, player.recoil - dt * 7);
+    player.recoil *= Math.exp(-dt * 10.75);
     player.ghostCd = Math.max(0, player.ghostCd - dt);
 
-    player.dustCd = Math.max(0, player.dustCd - dt);
-    if (player.moving && player.dashTime <= 0 && player.dustCd <= 0) {
-      particles.push({ x: player.x + rand(-0.18, 0.18), y: player.y + rand(-0.12, 0.12), z: 2, vx: rand(-0.25, 0.25), vy: rand(-0.25, 0.25), vz: 8, life: 0.28, max: 0.28, color: '#778397', size: 2 });
-      player.dustCd = 0.14;
-    }
     for (let i = player.ghosts.length - 1; i >= 0; i--) {
       player.ghosts[i].life -= dt;
       if (player.ghosts[i].life <= 0) player.ghosts.splice(i, 1);
@@ -707,7 +773,7 @@
       player.vx = player.dashX * player.speed * 4.2;
       player.vy = player.dashY * player.speed * 4.2;
       if (player.ghostCd <= 0) {
-        player.ghosts.push({ x: player.x, y: player.y, life: 0.24, max: 0.24, face: player.face, phase: player.stepPhase, aimPose: player.aimPose });
+        player.ghosts.push({ x: player.x, y: player.y, life: 0.19, max: 0.19, face: player.face, phase: player.stepPhase, aimPose: player.aimPose, travelX: player.travelX, travelY: player.travelY });
         player.ghostCd = 0.035;
       }
       if (Math.random() < 0.8) particles.push({ x: player.x, y: player.y, z: 12, vx: 0, vy: 0, vz: 0, life: 0.25, max: 0.25, color: '#ff8a3d', size: 5, screen: true });
@@ -718,10 +784,24 @@
     }
     const oldX = player.x, oldY = player.y;
     movePlayer(player.vx * dt, player.vy * dt);
-    const distance = Math.hypot(player.x - oldX, player.y - oldY);
-    const gait = player.dashTime > 0 ? 0.32 : clamp(distance / (dt * player.speed), 0, 1);
-    player.posePace = lerp(player.posePace, gait, Math.min(1, dt * 11));
-    player.stepPhase = (player.stepPhase + distance * 3.8) % TAU;
+    const dx = player.x - oldX, dy = player.y - oldY;
+    const distance = Math.hypot(dx, dy);
+    const dashing = player.dashTime > 0;
+    const gait = dashing ? 0 : clamp(distance / (dt * player.speed), 0, 1);
+    player.posePace = lerp(player.posePace, gait, Math.min(1, dt * (gait ? 17 : 15)));
+    player.dashBlend = lerp(player.dashBlend, dashing ? 1 : 0, Math.min(1, dt * (dashing ? 25 : 13)));
+    const stepVector = project(dx, dy);
+    const stepLength = Math.hypot(stepVector.x, stepVector.y);
+    const smooth = Math.min(1, dt * 18);
+    player.travelX = lerp(player.travelX, stepLength > 0.001 ? stepVector.x / stepLength : 0, smooth);
+    player.travelY = lerp(player.travelY, stepLength > 0.001 ? stepVector.y / stepLength : 0, smooth);
+    const phase = player.stepPhase + (dashing ? 0 : distance * 3.05);
+    if (gait > 0.2 && Math.floor(phase / Math.PI) !== Math.floor(player.stepPhase / Math.PI)) {
+      const foot = Math.floor(phase / Math.PI) % 2 ? -1 : 1;
+      particles.push({ x: player.x - dx * 1.4 + foot * 0.11, y: player.y - dy * 1.4 - foot * 0.11,
+        z: 1, vx: -dx * 4, vy: -dy * 4, vz: 16, life: 0.21, max: 0.21, color: currentBiome().stone[2], size: 2 });
+    }
+    player.stepPhase = phase % TAU;
 
     if (player.maxShield > 0 && player.shield < player.maxShield) {
       player.shieldTimer -= dt;
@@ -842,10 +922,19 @@
       addMapEffect('ring', player.x, player.y, 0.26, 0.26, 0.85, '#ffbf7c');
     }
     player.fireCd = player.fireRate * weapon.rate;
-    player.fireFlash = 0.09;
-    player.recoil = 1;
-    if (blocked) burst(player.x, player.y, weapon.color, 4, 40);
-    sound.play('shoot');
+    player.fireFlash = blocked ? 0 : player.weapon === 1 ? 0.12 : 0.086;
+    player.recoil = blocked ? 0.24 : player.weapon === 1 ? 1.33 : player.weapon === 2 ? 1.13 : 0.9;
+    if (!blocked) {
+      const heft = player.weapon === 1 ? 3.7 : player.weapon === 2 ? 2.8 : 1.55;
+      cameraImpulse(Math.cos(base), Math.sin(base), heft);
+      if (player.weapon !== 2) {
+        const eject = base + Math.PI * 0.5;
+        particles.push({ x: player.x - Math.cos(base) * 0.16, y: player.y - Math.sin(base) * 0.16,
+          z: 24, vx: Math.cos(eject) * 1.8, vy: Math.sin(eject) * 1.8, vz: 34, life: 0.33, max: 0.33,
+          color: '#debd7e', size: 3, casing: true });
+      }
+    }
+    sound.weapon(player.weapon, blocked);
   }
 
   function updateInteractables(dt) {
@@ -1646,9 +1735,12 @@
         for (const e of hits) {
           if (e.hp <= 0 || !enemies.includes(e)) continue;
           b.hit.add(e);
-          damageEnemy(e, b.damage, b.crit);
+          const length = Math.hypot(b.vx, b.vy) || 1;
+          const nx = b.vx / length, ny = b.vy / length;
+          const distance = b.x === px && b.y === py ? 0 : (e.x - px) * nx + (e.y - py) * ny - e.r * 0.76;
+          const at = clamp(distance, 0, Math.hypot(b.x - px, b.y - py));
+          damageEnemy(e, b.damage, b.crit, { x: px + at * nx, y: py + at * ny, nx, ny, color: b.color });
           if (player.frost > 0) e.slow = Math.max(e.slow, 1.1 + player.frost * 0.35);
-          burst(e.x, e.y, b.crit ? '#ffd27a' : b.color, b.crit ? 8 : 4, 75);
           if (b.pierce > 0) b.pierce--;
           else { remove = true; break; }
         }
@@ -1679,21 +1771,52 @@
     }
   }
 
-  function damageEnemy(e, amount, crit) {
+  function cameraImpulse(nx, ny, strength) {
+    const direction = project(nx, ny);
+    const length = Math.hypot(direction.x, direction.y) || 1;
+    cameraKickX = clamp(cameraKickX - direction.x / length * strength, -7, 7);
+    cameraKickY = clamp(cameraKickY - direction.y / length * strength * 0.7, -5, 5);
+  }
+
+  function registerImpact(e, contact, kind, heavy) {
+    const color = kind === 'shield' ? '#a3e6f1' : heavy ? '#ffd78c' : contact.color;
+    const strength = kind === 'shield' ? 0.5 : heavy ? 1 : 0.62;
+    const life = heavy ? 0.19 : 0.135;
+    impacts.push({ ...contact, color, life, max: life, kind, strength });
+    if (impacts.length > 36) impacts.shift();
+    const knock = (e.type === 'boss' ? 0.055 : e.elite ? 0.12 : 0.21) * strength;
+    const point = { x: e.x + contact.nx * knock, y: e.y + contact.ny * knock };
+    clampToCurrentRoom(point, e.r + 0.18);
+    if (canStandAt(point.x, point.y, e.r)) {
+      e.x = point.x;
+      e.y = point.y;
+    }
+    e.hitDirection = project(contact.nx, contact.ny);
+    cameraImpulse(contact.nx, contact.ny, heavy ? 2.55 : 0.72);
+    if (heavy && hitStopReset <= 0) {
+      hitStop = 0.032;
+      hitStopReset = 0.115;
+    }
+  }
+
+  function damageEnemy(e, amount, crit, contact) {
     if (e.hp <= 0 || e.spawn > 0) return;
     if (e.shield > 0) {
       const absorbed = Math.min(e.shield, amount);
       e.shield -= absorbed;
       amount -= absorbed;
-      e.hitFlash = 0.08;
+      e.hitFlash = 0.1;
+      if (contact) registerImpact(e, contact, 'shield', false);
       floatTexts.push({ x: e.x, y: e.y, z: 38, text: '护盾', life: 0.55, max: 0.55, color: '#83d9ff', size: 11 });
       if (e.shield <= 0) burst(e.x, e.y, '#83d9ff', 16, 120);
-      if (amount <= 0) return;
+      if (amount <= 0) { sound.impact('shield'); return; }
     }
     e.hp -= amount;
-    e.hitFlash = 0.1;
-    floatTexts.push({ x: e.x, y: e.y, z: 35, text: Math.round(amount), life: 0.65, max: 0.65, color: crit ? '#ffd27a' : '#f4eee0', size: crit ? 16 : 12 });
-    sound.play('hit');
+    const heavy = Boolean(contact && (crit || e.hp <= 0 || player.weapon === 2));
+    e.hitFlash = heavy ? 0.15 : 0.105;
+    if (contact) registerImpact(e, contact, 'body', heavy);
+    floatTexts.push({ x: e.x, y: e.y, z: 39, text: Math.round(amount), life: 0.52, max: 0.52, color: crit ? '#ffd27a' : '#f4eee0', size: crit ? 16 : 12 });
+    sound.impact(heavy ? 'heavy' : 'body');
     if (e.hp <= 0) killEnemy(e);
   }
 
@@ -2000,6 +2123,10 @@
   }
 
   function updateParticles(dt) {
+    for (let i = impacts.length - 1; i >= 0; i--) {
+      impacts[i].life -= dt;
+      if (impacts[i].life <= 0) impacts.splice(i, 1);
+    }
     for (let i = fadingActors.length - 1; i >= 0; i--) {
       fadingActors[i].remaining -= dt;
       if (fadingActors[i].remaining <= 0) fadingActors.splice(i, 1);
@@ -2032,10 +2159,8 @@
     const targetY = state === 'menu' ? pp.y - 92 : pp.y - 28;
     camX = lerp(camX, targetX, 0.09);
     camY = lerp(camY, targetY, 0.09);
-    const sx = shake > 0 ? rand(-shake, shake) : 0;
-    const sy = shake > 0 ? rand(-shake, shake) : 0;
-    shake *= 0.88;
-    if (shake < 0.1) shake = 0;
+    const sx = cameraKickX + Math.sin(worldTime * 66) * shake;
+    const sy = cameraKickY + Math.cos(worldTime * 73) * shake * 0.72;
 
     ctx.save();
     ctx.translate(W / 2 + sx, H / 2 + sy);
@@ -2090,6 +2215,7 @@
     drawables.sort((a, b) => a.depth - b.depth);
     drawables.forEach((d) => d.draw());
     drawProjectiles();
+    drawImpacts();
     drawMapEffects();
     drawParticles();
     drawFloatTexts();
@@ -2112,6 +2238,33 @@
     ctx.closePath();
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+  }
+
+  function drawImpacts() {
+    for (const hit of impacts) {
+      const p = project(hit.x, hit.y);
+      const vector = project(hit.nx, hit.ny);
+      const angle = Math.atan2(vector.y, vector.x);
+      const t = 1 - hit.life / hit.max;
+      ctx.save();
+      ctx.translate(Math.round(p.x), Math.round(p.y - 24));
+      ctx.rotate(angle);
+      ctx.globalAlpha = (1 - t) * 0.95;
+      const reach = (9 + t * 17) * hit.strength;
+      const edge = 4.5 + t * 10;
+      poly([[-5, 0], [2, -2], [reach, 0], [2, 2]], hit.color);
+      poly([[-2, 0], [3, -4], [12 + t * 3, 0], [3, 3]], '#fff7dc');
+      for (const side of [-1, 1]) {
+        const u = 9 + t * 13;
+        poly([[u - 3, side * (edge - 1)], [u + 3, side * edge], [u + 5, side * (edge + 3)]], hit.color);
+      }
+      if (hit.kind === 'shield') {
+        ctx.strokeStyle = '#c9f9ff';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.ellipse(0, 0, 6 + t * 10, 5 + t * 8, 0, 0, TAU); ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   function drawMapEffects() {
@@ -2149,11 +2302,11 @@
     const weapon = equipped();
     const pace = player.posePace;
     const step = Math.sin(player.stepPhase) * pace;
-    const bob = -Math.abs(step) * 1.1 + Math.sin(worldTime * 3) * 0.55 * (1 - pace);
+    const bob = -Math.abs(step) * 0.75 + Math.sin(worldTime * 3) * 0.4 * (1 - pace);
     const pose = {
       angle: Math.atan2(direction.y, direction.x), time: worldTime,
-      phase: player.stepPhase, pace, moveFace: player.face,
-      dash: clamp(player.dashTime * 6, 0, 1),
+      phase: player.stepPhase, pace, moveFace: player.face, travelX: player.travelX, travelY: player.travelY,
+      dash: player.dashBlend,
       alpha: player.hitFlash > 0 ? 0.7 + Math.sin(worldTime * 32) * 0.25 : 1,
       recoil: player.recoil, flash: player.fireFlash > 0,
       weapon, weaponId: player.weapon, barrel: Math.hypot(direction.x, direction.y) * weapon.length
@@ -2163,7 +2316,7 @@
       const g = project(ghost.x, ghost.y);
       const direction = project(Math.cos(ghost.aimPose), Math.sin(ghost.aimPose));
       window.VaultActors.player(ctx, g.x, g.y, { ...pose, angle: Math.atan2(direction.y, direction.x),
-        phase: ghost.phase, moveFace: ghost.face, dash: 1, flash: false, alpha: ghost.life / ghost.max * 0.22 });
+        phase: ghost.phase, moveFace: ghost.face, travelX: ghost.travelX, travelY: ghost.travelY, dash: 1, flash: false, alpha: ghost.life / ghost.max * 0.22 });
     }
     window.VaultActors.player(ctx, p.x, p.y + bob, pose);
 
@@ -2284,9 +2437,11 @@
     ctx.save();
     ctx.globalAlpha = e.spawn > 0 ? 0.35 + spawnScale * 0.65 : 1;
     drawShadow(e.x, e.y, e.r * 1.1, Math.max(0, -bob));
-    if (e.hitFlash > 0) ctx.globalAlpha *= 0.65;
+    if (e.hitFlash > 0.065) ctx.filter = e.hitFlash > 0.105 ? 'brightness(1.68)' : 'brightness(1.27)';
     if (e.teleportFlash > 0) ctx.globalAlpha *= 0.55;
-    window.VaultActors.enemy(ctx, e, p.x, p.y + bob, scale * 0.71, stretchX, stretchY, tilt, worldTime, currentBoss().color);
+    const shove = e.hitDirection && e.hitFlash > 0 ? e.hitFlash * 2.3 : 0;
+    window.VaultActors.enemy(ctx, e, p.x + (e.hitDirection?.x || 0) * shove,
+      p.y + bob + (e.hitDirection?.y || 0) * shove, scale * 0.71, stretchX, stretchY, tilt, worldTime, currentBoss().color);
     ctx.restore();
 
     if (e.elite) {
@@ -2383,7 +2538,12 @@
       const y = Math.round(pp.y - p.z);
       ctx.globalAlpha = clamp(p.life / p.max, 0, 1);
       ctx.fillStyle = p.color;
-      ctx.fillRect(x - p.size / 2, y - p.size / 2, p.size, p.size);
+      if (p.casing) {
+        const spin = (p.life * 34) % 2 > 1;
+        ctx.fillRect(x, y, spin ? 2 : 4, spin ? 4 : 2);
+        ctx.fillStyle = '#fff3c4';
+        ctx.fillRect(x, y, 1, 1);
+      } else ctx.fillRect(x - p.size / 2, y - p.size / 2, p.size, p.size);
     }
     ctx.globalAlpha = 1;
   }
