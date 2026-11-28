@@ -52,28 +52,65 @@
     };
   }
 
-  const specials = [
-    { type: 'chest', name: '密藏库', color: '#9cd6ee' },
-    { type: 'shrine', name: '回生祭坛', color: '#a5e9ae' },
-    { type: 'armory', name: '遗落武库', color: '#efb4fc' },
-    { type: 'ambush', name: '余烬试炼', color: '#ff9b73' }
+  const specials = {
+    chest: { name: '密藏库', color: '#9cd6ee', hint: '靠近开启' },
+    shrine: { name: '回生祭坛', color: '#a5e9ae', hint: '靠近恢复' },
+    armory: { name: '遗落武库', color: '#efb4fc', hint: '靠近拾取' },
+    ambush: { name: '余烬试炼', color: '#ff9b73', hint: '挑战精英' },
+    survival: { name: '熔钟密室', color: '#ffcd75', hint: '存活 15 秒' },
+    relay: { name: '回声石阵', color: '#b0abff', hint: '依次踩亮 1、2、3' },
+    bargain: { name: '行商灯庭', color: '#f7d689', hint: '靠近交换 · 12 余烬' },
+    salvage: { name: '散落的补给', color: '#8fe8cf', hint: '找齐三份补给' }
+  };
+  const sealModes = [
+    { id: 'waves', label: '连战' }, { id: 'duel', label: '决斗' },
+    { id: 'crossfire', label: '火线' }, { id: 'hold', label: '坚守' }
+  ];
+  const routes = [
+    { name: '回折长廊', start: 6, boss: 2, edges: [[6,7],[7,8],[8,5],[5,4],[4,3],[3,0],[0,1],[1,2]] },
+    { name: '双路汇流', start: 7, boss: 0, edges: [[7,6],[6,3],[3,4],[4,5],[5,8],[8,7],[5,2],[4,1],[1,0]] },
+    { name: '环岛回廊', start: 6, boss: 4, edges: [[6,7],[7,8],[8,5],[5,2],[2,1],[1,0],[0,3],[3,6],[1,4]] },
+    { name: '三岔栈道', start: 4, boss: 2, edges: [[4,1],[1,2],[1,0],[4,3],[3,6],[4,7],[7,8]] },
+    { name: '断桥内环', start: 8, boss: 0, edges: [[8,7],[7,4],[4,5],[5,8],[5,2],[2,1],[1,0],[4,3],[3,6]] }
   ];
 
-  function create(floor, seed = Math.floor(Math.random() * 4294967296)) {
+  function create(floor, seed = Math.floor(Math.random() * 4294967296), previousRoute) {
     const chapterIndex = (floor - 1) % chapters.length;
     const chapter = chapters[chapterIndex];
     const rng = random(seed ^ Math.imul(floor, 0x9E3779B9));
     const int = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
-    const tiles = new Map();
-    const props = [];
-    const doors = [];
-    const rooms = [];
-    const spawn = { x: int(-3, 3), y: int(-3, 3) };
+    const shuffle = values => {
+      const result = [...values];
+      for (let i = result.length - 1; i > 0; i--) {
+        const j = int(0, i);
+        [result[i], result[j]] = [result[j], result[i]];
+      }
+      return result;
+    };
+    const available = routes.filter(route => route.name !== previousRoute);
+    const route = available[int(0, available.length - 1)];
+    const tiles = new Map(), props = [], doors = [], rooms = [];
     const directions = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-    for (let i = directions.length - 1; i > 0; i--) {
-      const j = int(0, i);
-      [directions[i], directions[j]] = [directions[j], directions[i]];
-    }
+    const rotation = int(0, 3);
+    const mirror = rng() < 0.5 ? -1 : 1;
+    const pitch = int(22, 24);
+    const positions = Array.from({ length: 9 }, (_, index) => {
+      let x = (index % 3 - 1) * mirror;
+      let y = Math.floor(index / 3) - 1;
+      for (let step = 0; step < rotation; step++) [x, y] = [-y, x];
+      return { x: x * pitch + int(-1, 1), y: y * pitch + int(-1, 1) };
+    });
+    const spawn = positions[route.start];
+    const ids = [...new Set(route.edges.flat())];
+    const remaining = shuffle(ids.filter(id => id !== route.start && id !== route.boss));
+    const sealIds = remaining.splice(0, 2);
+    const modes = shuffle(sealModes).slice(0, sealIds.length);
+    const events = shuffle([
+      ...shuffle(['chest', 'shrine', 'armory', 'bargain']).slice(0, 2),
+      ...shuffle(['ambush', 'survival', 'relay', 'salvage']).slice(0, 3)
+    ]);
+    const byId = new Map();
+    const caches = [];
 
     function pad(cx, cy, rx, ry, kind, room) {
       for (let y = cy - ry; y <= cy + ry; y++) {
@@ -81,60 +118,77 @@
       }
     }
 
-    function trail(a, b, bridgeStart = Infinity) {
-      const dx = Math.sign(b.x - a.x);
-      const dy = Math.sign(b.y - a.y);
+    function segment(a, b, bridge = false) {
+      const dx = Math.sign(b.x - a.x), dy = Math.sign(b.y - a.y);
       const length = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
       if (!length) return;
       for (let i = 0; i <= length; i++) {
-        const bridge = i >= bridgeStart && i < bridgeStart + 3;
-        pad(a.x + dx * i, a.y + dy * i, Math.abs(dy), Math.abs(dx), bridge ? (dx ? 'bridgeX' : 'bridgeY') : 'trail');
+        const kind = bridge && i > 0 && i < length ? dx ? 'bridgeX' : 'bridgeY' : 'trail';
+        pad(a.x + dx * i, a.y + dy * i, Math.abs(dy), Math.abs(dx), kind);
       }
     }
 
-    const special = specials[int(0, specials.length - 1)];
-    const branchFromSeal = rng() < 0.55;
-    const junctions = [];
-    let cache;
-    directions.forEach(([dx, dy], id) => {
-      const from = id === 3 && branchFromSeal
-        ? junctions.find(junction => junction.dx * dx + junction.dy * dy === 0)
-        : spawn;
-      const bend = int(7, 9);
-      const offset = int(-3, 3);
-      const distance = int(22, 26);
-      const corner = { x: from.x + dx * bend, y: from.y + dy * bend };
-      const other = { x: corner.x - dy * offset, y: corner.y + dx * offset };
-      const center = { x: other.x + dx * (distance - bend), y: other.y + dy * (distance - bend) };
-      const boss = id === 2;
-      const size = boss ? int(6, 7) : int(4, 6);
+    for (const id of ids) {
+      if (id === route.start) continue;
+      const { x, y } = positions[id];
+      const seal = sealIds.indexOf(id);
+      const boss = id === route.boss;
+      const mode = modes[seal];
+      const special = seal < 0 && !boss ? events[remaining.indexOf(id)] : null;
       const room = {
-        id, cx: center.x, cy: center.y,
-        rx: size + 0.5, ry: size + int(0, 2) + 0.5,
-        name: id < 2 ? chapter.seals[id] : boss ? chapter.boss : special.name,
-        type: id < 2 ? 'seal' : boss ? 'boss' : 'special',
-        waveCount: id < 2 ? int(2, 3) : 1,
-        rng: random(int(0, 2147483647)),
-        encounter: int(0, 3), cleared: false
+        id, cx: x, cy: y,
+        rx: (boss ? int(6, 7) : int(3, 6)) + 0.5,
+        ry: (boss ? int(6, 7) : int(3, 6)) + 0.5,
+        type: seal >= 0 ? 'seal' : boss ? 'boss' : 'special',
+        name: seal >= 0 ? chapter.seals[seal] : boss ? chapter.boss : special ? specials[special].name : '观景平台',
+        mode,
+        waveCount: mode?.id === 'waves' ? int(2, 3) : mode?.id === 'crossfire' ? 2 : 1,
+        rng: random(int(0, 2147483647)), encounter: int(0, 4),
+        style: int(0, 3), cleared: false
       };
-      if (id < 2) junctions.push({ ...corner, dx, dy });
-      trail(from, corner, 4);
-      trail(corner, other);
-      trail(other, center);
-      rooms.push(room);
-      if (id === 3) cache = { ...center, ...special, room, open: false };
-      if (id === 3 && special.type !== 'ambush') return;
-      const gate = { x: center.x - dx * room.rx, y: center.y - dy * room.ry, axis: dx ? 'y' : 'x', length: 3, room };
-      doors.push(gate);
-      for (const side of [-1, 1]) {
-        props.push({ x: gate.x + dy * side * 1.85, y: gate.y + dx * side * 1.85, kind: 'beacon' });
+      if (special) {
+        const item = { type: special, ...specials[special], x, y, room, open: false };
+        if (special === 'relay' || special === 'salvage') {
+          item.pads = shuffle([[-2,-2],[-2,2],[2,-2],[2,2]]).slice(0, 3)
+            .map(([dx, dy]) => ({ x: x + dx, y: y + dy, done: false }));
+          item.progress = 0;
+        }
+        room.event = item;
+        caches.push(item);
       }
-    });
+      rooms.push(room);
+      byId.set(id, room);
+    }
+
+    let bossGate;
+    for (const [from, to] of route.edges) {
+      const a = positions[from], b = positions[to];
+      const horizontal = Math.abs(a.x - b.x) > Math.abs(a.y - b.y);
+      const mid = horizontal ? Math.round((a.x + b.x) / 2) : Math.round((a.y + b.y) / 2);
+      const bendA = horizontal ? { x: mid, y: a.y } : { x: a.x, y: mid };
+      const bendB = horizontal ? { x: mid, y: b.y } : { x: b.x, y: mid };
+      const bridge = rng() < 0.63;
+      segment(a, bendA, bridge);
+      segment(bendA, bendB);
+      segment(bendB, b, bridge);
+      for (const [id, point, other] of [[from, a, b], [to, b, a]]) {
+        const room = byId.get(id);
+        if (!room || (room.type === 'special' && !['ambush', 'survival'].includes(room.event?.type))) continue;
+        const dx = horizontal ? Math.sign(other.x - point.x) : 0;
+        const dy = horizontal ? 0 : Math.sign(other.y - point.y);
+        const gate = { x: point.x + dx * room.rx, y: point.y + dy * room.ry, axis: dx ? 'y' : 'x', length: 3, room };
+        doors.push(gate);
+        if (room.type === 'boss') bossGate = gate;
+        for (const side of [-1, 1]) {
+          props.push({ x: gate.x + dy * side * 1.85, y: gate.y + dx * side * 1.85, kind: 'beacon' });
+        }
+      }
+    }
 
     pad(spawn.x, spawn.y, 3, 3, 'start');
     for (const room of rooms) {
       pad(room.cx, room.cy, Math.floor(room.rx), Math.floor(room.ry), 'arena', room);
-      for (const [dx, dy] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+      for (const [dx, dy] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
         props.push({ x: room.cx + dx * room.rx, y: room.cy + dy * room.ry, kind: room.type === 'boss' ? 'tower' : 'pillar' });
       }
     }
@@ -168,15 +222,17 @@
     }
 
     const cells = [...tiles.values()];
-    const routes = cells.filter(({ x, y, kind }) => kind.startsWith('bridge') &&
+    const bridgeCells = cells.filter(({ x, y, kind }) => kind.startsWith('bridge') &&
       (kind === 'bridgeX' ? tiles.has(key(x, y - 1)) && tiles.has(key(x, y + 1))
         : tiles.has(key(x - 1, y)) && tiles.has(key(x + 1, y))));
-    const eventTile = routes.length && rng() < 0.7 ? routes[int(0, routes.length - 1)] : null;
-    const event = eventTile ? {
-      x: eventTile.x, y: eventTile.y, type: rng() < 0.55 ? 'spark' : 'trap', used: false
-    } : null;
+    const eventsOnRoute = [];
+    for (const tile of shuffle(bridgeCells)) {
+      if (eventsOnRoute.length >= 2) break;
+      if (eventsOnRoute.some(event => Math.hypot(event.x - tile.x, event.y - tile.y) < 9)) continue;
+      eventsOnRoute.push({ x: tile.x, y: tile.y, type: rng() < 0.55 ? 'spark' : 'trap', used: false });
+    }
     return {
-      seed, chapter, tiles, props, doors, rooms, bossGate: doors[2], spawn, cache, event,
+      seed, chapter, routeName: route.name, edges: route.edges, tiles, props, doors, rooms, bossGate, spawn, caches, eventsOnRoute,
       banks: [...banks.values()],
       bounds: [Math.min(...cells.map(t => t.x)), Math.min(...cells.map(t => t.y)), Math.max(...cells.map(t => t.x)), Math.max(...cells.map(t => t.y))],
       has: (x, y) => tiles.has(key(Math.floor(x + 0.5), Math.floor(y + 0.5)))

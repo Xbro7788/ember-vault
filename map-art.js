@@ -182,8 +182,12 @@
           surface(ctx, x - 0.42, y - 0.42, 0.84, 0.84, z, room.type === 'boss' ? stone[3] : ground[0]);
           if ((ax + ay) % 2 === 0) surface(ctx, x - 0.11, y - 0.11, 0.22, 0.22, z, metal[1]);
         }
-        const ring = room.type === 'boss' ? 3 : 2;
-        if (ax + ay === ring || (ax === 0 && ay === 0)) {
+        const ring = room.type === 'boss' ? 4 : 2;
+        const motif = room.style === 0 ? ax + ay === ring :
+          room.style === 1 ? (ax === 1 || ay === 1) && ax + ay < 5 :
+          room.style === 2 ? ax === ay && ax > 0 && ax < 4 :
+          (ax === 0 || ay === 0) && (ax + ay) % 2 === 0;
+        if (motif || (ax === 0 && ay === 0)) {
           surface(ctx, x - 0.28, y - 0.28, 0.56, 0.56, z, metal[0]);
           surface(ctx, x - 0.12, y - 0.12, 0.24, 0.24, z, metal[1]);
         }
@@ -274,7 +278,7 @@
         block(ctx, x - 0.045, y - 0.045, 0.09, 0.09, 0, 24, [color, '#f5b568', '#a4765d']);
       }
     }
-    const detail = door.room.cleared ? (door.room.type === 'seal' ? '已点亮' : '已完成') : door.room.type === 'boss' ? (seals < 2 ? `封印 ${seals}/2` : blocked ? '战斗中' : '入口已开放') : (blocked ? '战斗中' : door.room.type === 'special' ? '可选挑战' : door.room.id === 0 ? '第一封印' : '第二封印');
+    const detail = door.room.cleared ? (door.room.type === 'seal' ? '已点亮' : '已完成') : door.room.type === 'boss' ? (seals < 2 ? `封印 ${seals}/2` : blocked ? '战斗中' : '入口已开放') : (blocked ? '战斗中' : door.room.type === 'special' ? '可选挑战' : `${door.room.mode.label}封印`);
     label(ctx, px, py - 42, door.room.name, detail, color);
   }
 
@@ -302,24 +306,41 @@
   }
 
   function special(ctx, item, chapter, time) {
-    if (item.type === 'chest') {
-      chest(ctx, item, chapter);
-      return;
-    }
+    if (item.type === 'chest') { chest(ctx, item, chapter); return; }
     const { x, y, color, open, name, type } = item;
     const [px, py] = xy(x, y);
-    if (type === 'ambush') {
-      surface(ctx, x - 0.65, y - 0.65, 1.3, 1.3, 0, open ? '#497b6390' : color + '60');
+    const shimmer = Math.sin(time * 4) * 2.2;
+    if (item.pads) {
+      for (const [i, pad] of item.pads.entries()) {
+        const [sx, sy] = xy(pad.x, pad.y);
+        block(ctx, pad.x - 0.48, pad.y - 0.48, 0.96, 0.96, 0, 4,
+          [pad.done ? '#61a58c' : chapter.stone[1], chapter.stone[3], chapter.stone[4]]);
+        surface(ctx, pad.x - 0.31, pad.y - 0.31, 0.62, 0.62, 4, pad.done ? '#b8ffcc' : color + '99');
+        if (!pad.done) label(ctx, sx, sy - 16 + shimmer, type === 'relay' ? String(i + 1) : '补给', '', color);
+      }
+      if (!open) label(ctx, px, py - 30, name, item.hint, color);
+      return;
+    }
+    if (type === 'ambush' || type === 'survival') {
+      surface(ctx, x - 1.1, y - 1.1, 2.2, 2.2, 0, open ? '#497b6390' : color + '55');
+      if (type === 'survival') {
+        block(ctx, x - 0.62, y - 0.58, 1.24, 1.16, 0, 12, [color, chapter.stone[3], chapter.stone[4]]);
+        crystal(ctx, x, y, 12, 18 + shimmer, chapter);
+      }
+      if (!open && !item.room.timer) label(ctx, px, py - 47, name, item.hint, color);
       return;
     }
     block(ctx, x - 0.52, y - 0.48, 1.04, 0.96, 0, 8, [chapter.stone[1], chapter.stone[3], chapter.stone[4]]);
     if (open) return;
-    if (type === 'shrine') crystal(ctx, x, y, 9, 21 + Math.sin(time * 3) * 1.8, chapter);
-    else {
+    if (type === 'shrine') crystal(ctx, x, y, 9, 21 + shimmer, chapter);
+    else if (type === 'bargain') {
+      pillar(ctx, x, y, 9, chapter, false, true);
+      surface(ctx, x - 0.85, y - 0.78, 1.7, 1.56, 0, color + '50');
+    } else {
       poly(ctx, [[px - 20, py - 13], [px - 7, py - 26], [px + 18, py - 24], [px + 16, py - 18], [px - 8, py - 19]], color, '#243644');
       poly(ctx, [[px - 10, py - 19], [px - 4, py - 18], [px - 8, py - 8], [px - 13, py - 9]], chapter.wood[1]);
     }
-    label(ctx, px, py - 43, name, type === 'shrine' ? '靠近恢复' : '靠近拾取', color);
+    label(ctx, px, py - 43, name, item.hint, color);
   }
 
   function exit(ctx, point, chapter, time) {
@@ -350,6 +371,22 @@
   function hazards(ctx, items) {
     for (const item of items) {
       const [x, y] = xy(item.x, item.y);
+      if (item.type === 'line' || item.type === 'beamAfter') {
+        const [tx, ty] = xy(item.to.x, item.to.y);
+        const aimed = item.type === 'line';
+        const dx = item.to.x - item.x, dy = item.to.y - item.y;
+        const norm = Math.hypot(dx, dy) || 1;
+        const ox = -dy / norm * item.r, oy = dx / norm * item.r;
+        ctx.save();
+        poly(ctx, [xy(item.x + ox, item.y + oy), xy(item.to.x + ox, item.to.y + oy),
+          xy(item.to.x - ox, item.to.y - oy), xy(item.x - ox, item.y - oy)], item.color + (aimed ? '55' : 'b0'));
+        ctx.strokeStyle = aimed ? item.color : '#fff5df';
+        ctx.lineWidth = aimed ? 2 : 4;
+        if (aimed) ctx.setLineDash([7, 5]);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke();
+        ctx.restore();
+        continue;
+      }
       const strike = item.type === 'strike';
       const progress = strike ? 1 - item.remaining / item.max : 0;
       const color = item.color || (item.type === 'spore' ? '#80e1a0' : item.type === 'void' ? '#c09af5' : item.type === 'iceSpike' ? '#a1e7ff' : '#ffab66');
@@ -385,7 +422,7 @@
       poly(ctx, [[px, py - radius], [px + radius, py], [px, py + radius], [px - radius, py]], color, '#0e1e24');
     }
     for (const room of map.rooms) if (room.type !== 'special') marker(room.cx, room.cy, 5, room.cleared ? '#a5e9ae' : room.type === 'boss' ? '#df97b2' : '#f8c77e');
-    if (!map.cache.open) marker(map.cache.x, map.cache.y, 4, map.cache.color);
+    for (const event of map.caches) marker(event.x, event.y, event.open ? 2.5 : 4, event.open ? '#719882' : event.color);
     if (exitPoint) marker(exitPoint.x, exitPoint.y, 5, '#a5e9ae');
     marker(player.x, player.y, 4, '#fffdec');
   }

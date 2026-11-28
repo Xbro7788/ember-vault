@@ -155,6 +155,7 @@
 
   let player = createPlayer();
   let enemies = [];
+  let fadingActors = [];
   let bullets = [];
   let enemyBullets = [];
   let orbs = [];
@@ -162,6 +163,7 @@
   let floatTexts = [];
   let spawns = [];
   let layout;
+  let recentRoute;
   let terrain;
   let currentRoom = null;
   let seals = 0;
@@ -183,7 +185,7 @@
       level: 1, xp: 0, xpNext: 24, shards: 0, kills: 0,
       fireCd: 0, dashCd: 0, dashTime: 0, dashX: 1, dashY: 0,
       invuln: 0, hitFlash: 0, fireFlash: 0, moving: false, face: 1, inSpore: false,
-      recoil: 0, ghostCd: 0, ghosts: [], stepPhase: 0, dustCd: 0,
+      recoil: 0, ghostCd: 0, ghosts: [], stepPhase: 0, posePace: 0, dustCd: 0,
       weapon: 0, arsenal: [0], aim: 0, upgrades: {}
     };
   }
@@ -264,11 +266,12 @@
     ui.shardText.textContent = player.shards;
     ui.killText.textContent = player.kills;
     ui.waveText.textContent = exitPortal ? '前往下层入口' : bossDefeated ? '下层入口正在开启' : currentRoom
-      ? currentRoom.type === 'boss' ? currentRoom.name : `${currentRoom.name} · 第 ${Math.max(1, wave)}/${currentRoom.waveCount} 波`
+      ? currentRoom.type === 'boss' ? currentRoom.name : currentRoom.timer
+        ? `${currentRoom.name} · ${Math.ceil(currentRoom.timer.remaining)} 秒` : `${currentRoom.name} · 第 ${Math.max(1, wave)}/${currentRoom.waveCount} 波`
       : seals === 2 ? `前往${layout.bossGate.room.name}` : `点亮战斗封印 · ${seals}/2`;
     ui.waveDots.forEach((dot, i) => {
-      const fighting = currentRoom && currentRoom.type !== 'boss';
-      dot.hidden = i >= (fighting ? currentRoom.waveCount : 2);
+      const fighting = currentRoom && currentRoom.type !== 'boss' && !currentRoom.timer;
+      dot.hidden = Boolean(currentRoom?.timer) || i >= (fighting ? currentRoom.waveCount : 2);
       dot.classList.toggle('active', Boolean(fighting && i === Math.max(0, wave - 1)));
       dot.classList.toggle('done', fighting ? i < wave - 1 : i < seals);
     });
@@ -317,7 +320,7 @@
     hideRegionBanner();
     announcedLayout = layout;
     const biome = currentBiome();
-    ui.regionBanner.innerHTML = `<small>REGION 0${(floor - 1) % chapters.length + 1}</small><strong>${biome.name}</strong><span>${biome.en}</span>`;
+    ui.regionBanner.innerHTML = `<small>REGION 0${(floor - 1) % chapters.length + 1}</small><strong>${biome.name}</strong><span>${biome.en}</span><em>${layout.routeName}</em>`;
     ui.regionBanner.style.setProperty('--region-accent', biome.accent);
     ui.regionBanner.classList.add('show');
     bannerTimer = setTimeout(hideRegionBanner, 2800);
@@ -331,6 +334,7 @@
     bossDeathTimer = 0;
     exitPortal = null;
     enemies = [];
+    fadingActors = [];
     bullets = [];
     enemyBullets = [];
     orbs = [];
@@ -345,6 +349,7 @@
     player.vx = 0;
     player.vy = 0;
     player.dashTime = 0;
+    player.posePace = 0;
     player.ghosts = [];
     player.inSpore = false;
     player.invuln = 1;
@@ -355,7 +360,8 @@
   }
 
   function loadMap() {
-    layout = window.VaultMap.create(floor);
+    layout = window.VaultMap.create(floor, undefined, recentRoute);
+    recentRoute = layout.routeName;
     terrain = art.bake(layout);
     player.x = layout.spawn.x;
     player.y = layout.spawn.y;
@@ -387,6 +393,16 @@
       const dy = Math.sign(room.cy - door.y);
       spawns.push({ x: room.cx + dx * 2.1, y: room.cy + dy * 2.1, type: 'boss', t: 1.1, max: 1.1 });
       toast(`${currentBoss().name}苏醒了`);
+    } else if (room.event?.type === 'survival' || room.mode?.id === 'hold') {
+      const trial = room.event?.type === 'survival';
+      room.timer = { remaining: trial ? 15 : 12, pulse: 0.65, pulses: 0, color: room.event?.color ?? currentBiome().accent };
+      toast(trial ? '熔钟已启动 · 躲开熔印，坚持 15 秒' : '坚守封印 · 躲开横扫，坚持 12 秒');
+    } else if (room.mode?.id === 'duel') {
+      toast('决斗封印 · 击败守门精英');
+    } else if (room.mode?.id === 'crossfire') {
+      room.pulse = 1.45;
+      room.pulses = 0;
+      toast('火线封印 · 消灭守卫并避开炮线');
     } else {
       toast(`${room.name} · 击败 ${room.waveCount} 波守卫`);
     }
@@ -397,14 +413,14 @@
     room.cleared = true;
     currentRoom = null;
     if (room.type === 'seal') seals++;
-    else layout.cache.open = true;
+    else room.event.open = true;
     hazards = [];
     enemyBullets = [];
     player.shards += room.type === 'seal' ? 12 : 30;
     player.hp = Math.min(player.maxHp, player.hp + 8);
     for (let i = 0; i < 5; i++) orbs.push({ x: room.cx + rand(-1.4, 1.4), y: room.cy + rand(-1.4, 1.4), xp: 4, life: 30, phase: rand(0, TAU) });
     burst(room.cx, room.cy, currentBiome().accent, 28, 130);
-    toast(room.type === 'special' ? '试炼完成 · 余烬 +30' :
+    toast(room.type === 'special' ? `${room.name}完成 · 余烬 +30` :
       seals === 2 ? `两座封印已点亮 · ${layout.bossGate.room.name}已开放` : '封印已点亮 · 寻找另一座');
     sound.play('clear');
   }
@@ -449,19 +465,23 @@
     const room = currentRoom;
     const rng = room.rng;
     wave++;
-    const count = Math.min(14, 3 + floor + wave + Math.floor(rng() * 3));
+    const duel = room.mode?.id === 'duel';
+    const crossfire = room.mode?.id === 'crossfire';
+    const count = duel ? 3 : room.event?.type === 'ambush' ? 5 : crossfire ? 5 : Math.min(13, 2 + floor + wave + Math.floor(rng() * 4));
     const themed = ['sporeling', 'cinder', 'iceguard', 'riftling'][(floor - 1) % chapters.length];
     const pools = [
       ['slime', 'wraith', 'spider', themed],
       ['archer', 'sentry', 'slime', themed],
       ['brute', 'charger', 'wisp', themed],
-      ['bomber', 'stalker', 'summoner', themed]
+      ['bomber', 'stalker', 'summoner', themed],
+      ['shaman', 'iceguard', 'archer', themed]
     ];
-    const pool = pools[(room.encounter + wave - 1) % pools.length];
+    const pool = crossfire ? ['sentry', 'archer', themed] : pools[(room.encounter + wave - 1) % pools.length];
     const pattern = Math.floor(rng() * 4);
     spawnQueue = Array.from({ length: count }, (_, i) => ({
-      t: i * (pattern === 0 ? 0.20 : 0.34),
-      type: pool[Math.floor(rng() * pool.length)],
+      t: pattern === 0 ? i * 0.16 : pattern === 1 ? Math.floor(i / 3) * 0.74 : i * 0.32,
+      type: i === count - 1 && duel ? 'brute' :
+        room.event?.type === 'ambush' && i === count - 1 ? 'charger' : pool[Math.floor(rng() * pool.length)],
       rank: i === count - 1 && (room.type === 'special' || wave === room.waveCount) ? 'elite' :
         i === count - 2 || rng() < 0.14 ? 'empowered' : 'normal',
       ...edgePosition(room, pattern === 0 ? i % 4 : (pattern + Math.floor(i / 2)) % 4)
@@ -520,7 +540,7 @@
       shield: Math.max(baseShield, eliteKind === 'shielded' ? 55 * scale : 0), maxShield: Math.max(baseShield, eliteKind === 'shielded' ? 55 * scale : 0),
       bossKind: type === 'boss' ? boss.kind : null, attackCd: 1.4, specialCd: 4.5,
       windup: 0, dashTime: 0, dashX: 0, dashY: 0, summonCd: 2.5, explodeTimer: 0,
-      phase2: false, combo: 0, action: null, actionTime: 0
+      phase2: false, combo: 0
     });
   }
 
@@ -552,7 +572,7 @@
       const room = roomAt(player.x, player.y);
       if (room && !room.cleared && (
         room.type === 'seal' || (room.type === 'boss' && seals === 2) ||
-        (layout.cache.room === room && layout.cache.type === 'ambush')
+        ['ambush', 'survival'].includes(room.event?.type)
       )) enterRoom(room);
     }
     if (exitPortal && dist2(player, exitPortal) < 0.7 ** 2) {
@@ -589,7 +609,7 @@
     player.fireFlash = Math.max(0, player.fireFlash - dt);
     player.recoil = Math.max(0, player.recoil - dt * 7);
     player.ghostCd = Math.max(0, player.ghostCd - dt);
-    player.stepPhase = (player.stepPhase + (player.moving ? dt * 14 : 0)) % TAU;
+
     player.dustCd = Math.max(0, player.dustCd - dt);
     if (player.moving && player.dashTime <= 0 && player.dustCd <= 0) {
       particles.push({ x: player.x + rand(-0.18, 0.18), y: player.y + rand(-0.12, 0.12), z: 2, vx: rand(-0.25, 0.25), vy: rand(-0.25, 0.25), vz: 8, life: 0.28, max: 0.28, color: '#778397', size: 2 });
@@ -626,16 +646,21 @@
       player.vx = player.dashX * player.speed * 4.2;
       player.vy = player.dashY * player.speed * 4.2;
       if (player.ghostCd <= 0) {
-        player.ghosts.push({ x: player.x, y: player.y, life: 0.24, max: 0.24, face: player.face });
+        player.ghosts.push({ x: player.x, y: player.y, life: 0.24, max: 0.24, face: player.face, phase: player.stepPhase });
         player.ghostCd = 0.035;
       }
       if (Math.random() < 0.8) particles.push({ x: player.x, y: player.y, z: 12, vx: 0, vy: 0, vz: 0, life: 0.25, max: 0.25, color: '#ff8a3d', size: 5, screen: true });
     } else {
-      const moveSpeed = player.speed * (player.inSpore ? 0.82 : 1);
+      const moveSpeed = player.speed * (player.inSpore ? 0.82 : currentRoom ? 1 : 1.18);
       player.vx = mx * moveSpeed;
       player.vy = my * moveSpeed;
     }
+    const oldX = player.x, oldY = player.y;
     movePlayer(player.vx * dt, player.vy * dt);
+    const distance = Math.hypot(player.x - oldX, player.y - oldY);
+    const gait = player.dashTime > 0 ? 0.32 : clamp(distance / (dt * player.speed), 0, 1);
+    player.posePace = lerp(player.posePace, gait, Math.min(1, dt * 11));
+    player.stepPhase = (player.stepPhase + distance * 3.8) % TAU;
 
     if (player.maxShield > 0 && player.shield < player.maxShield) {
       player.shieldTimer -= dt;
@@ -755,7 +780,18 @@
     player.inSpore = false;
     for (let i = hazards.length - 1; i >= 0; i--) {
       const h = hazards[i];
-      if (h.type === 'strike') {
+      if (h.type === 'line' || h.type === 'beamAfter') {
+        h.remaining -= dt;
+        if (h.remaining <= 0) {
+          hazards.splice(i, 1);
+          if (h.type === 'line' && h.damage) {
+            hazards.push({ ...h, type: 'beamAfter', remaining: 0.24, max: 0.24 });
+            if (player.invuln <= 0 && segmentDist2(h.x, h.y, h.to.x, h.to.y, player.x, player.y) < (h.r + player.r * 0.4) ** 2) {
+              hurtPlayer(h.damage, player.x - h.x, player.y - h.y);
+            }
+          }
+        }
+      } else if (h.type === 'strike') {
         h.remaining -= dt;
         if (h.remaining <= 0) {
           hazards.splice(i, 1);
@@ -793,9 +829,8 @@
       }
     }
 
-    const chest = layout.cache;
-    const event = layout.event;
-    if (event && !event.used && dist2(player, event) < 0.7 ** 2) {
+    for (const event of layout.eventsOnRoute) {
+      if (event.used || dist2(player, event) >= 0.7 ** 2) continue;
       event.used = true;
       if (event.type === 'spark') {
         player.shards += 8;
@@ -804,31 +839,71 @@
         toast('游离余烬 · 恢复 10 生命 · 余烬 +8');
       } else {
         player.shards += 5;
-        hazards.push({ type: 'strike', x: event.x, y: event.y, r: 1.12, color: '#ffa271',
-          remaining: 1.1, max: 1.1, damage: 12 + floor });
+        scheduleStrike(event, 1.12, 1.1, '#ffa271', 12 + floor);
         toast('余烬陷阱 · 离开破裂的桥板');
       }
     }
-    if (chest.open || chest.type === 'ambush' || dist2(player, chest) > 1.1 ** 2) return;
-    chest.open = true;
-    chest.room.cleared = true;
-    if (chest.type === 'shrine') {
+    const event = roomAt(player.x, player.y)?.event;
+    if (!event || event.open || ['ambush', 'survival'].includes(event.type)) return;
+    if (event.pads) {
+      const i = event.pads.findIndex(pad => !pad.done && dist2(player, pad) < 0.7 ** 2);
+      if (i < 0) return;
+      if (event.type === 'relay' && i !== event.progress) {
+        event.pads.forEach(pad => { pad.done = false; });
+        event.progress = 0;
+        if (event.lastReset === undefined || runTime - event.lastReset > 1.2) {
+          event.lastReset = runTime;
+          toast('石阵重置 · 按 1、2、3 顺序踩亮');
+        }
+        return;
+      }
+      event.pads[i].done = true;
+      event.progress++;
+      burst(event.pads[i].x, event.pads[i].y, event.color, 11, 85);
+      if (event.progress < event.pads.length) {
+        sound.play('xp');
+        toast(`${event.name} · ${event.progress}/3`);
+        return;
+      }
+    } else if (dist2(player, event) > 1.1 ** 2) return;
+
+    if (event.type === 'bargain' && player.shards < 12) {
+      if (!event.lastHint || runTime - event.lastHint > 3) {
+        event.lastHint = runTime;
+        toast('行商要 12 余烬 · 可以稍后再来');
+      }
+      return;
+    }
+    event.open = true;
+    event.room.cleared = true;
+    if (event.type === 'shrine') {
       player.maxHp += 5;
       player.hp = Math.min(player.maxHp, player.hp + 35);
       toast('回生祭坛 · 恢复 35 生命 · 生命上限 +5');
-    } else if (chest.type === 'armory' && player.arsenal.length < WEAPONS.length) {
+    } else if (event.type === 'bargain') {
+      player.shards -= 12;
+      player.fireRate *= 0.91;
+      toast('交易完成 · 射击间隔缩短 9%');
+    } else if (event.type === 'armory' && player.arsenal.length < WEAPONS.length) {
       const available = [1, 2].filter(index => !player.arsenal.includes(index));
-      player.weapon = available[Math.floor(chest.room.rng() * available.length)];
+      player.weapon = available[Math.floor(event.room.rng() * available.length)];
       player.arsenal.push(player.weapon);
       toast(`拾取 ${equipped().name} · 点击武器名或按 Q 切换`);
     } else {
-      player.shards += 15;
+      const payout = event.type === 'relay' ? 28 : event.type === 'salvage' ? 22 : 15;
+      player.shards += payout;
       player.hp = Math.min(player.maxHp, player.hp + 18);
-      for (let i = 0; i < 6; i++) orbs.push({ x: chest.x + rand(-0.6, 0.6), y: chest.y + rand(-0.6, 0.6), xp: 5, life: 30, phase: rand(0, TAU) });
-      toast('密藏补给 · 恢复 18 生命 · 余烬 +15');
+      for (let i = 0; i < 6; i++) orbs.push({ x: event.x + rand(-0.6, 0.6), y: event.y + rand(-0.6, 0.6), xp: 5, life: 30, phase: rand(0, TAU) });
+      toast(`${event.name} · 恢复 18 生命 · 余烬 +${payout}`);
     }
-    burst(chest.x, chest.y, chest.color, 24, 130);
+    burst(event.x, event.y, event.color, 24, 130);
     sound.play('xp');
+  }
+
+  function scheduleStrike(point, r, delay, color, damage) {
+    const position = { x: point.x, y: point.y };
+    clampToCurrentRoom(position, 0.85);
+    hazards.push({ ...position, type: 'strike', r, color, remaining: delay, max: delay, damage });
   }
 
   function updateMapEffects(dt) {
@@ -870,7 +945,9 @@
       e.slow = Math.max(0, e.slow - dt);
       e.attackAnim = Math.max(0, (e.attackAnim || 0) - dt);
       e.teleportFlash = Math.max(0, (e.teleportFlash || 0) - dt);
-      e.facing = lerp(e.facing || 1, player.x >= e.x ? 1 : -1, clamp(dt * 11, 0, 1));
+      const faceDelta = (player.x - e.x) - (player.y - e.y);
+      if (Math.abs(faceDelta) > 0.25) e.facing = Math.sign(faceDelta);
+      e.gait = ((e.gait ?? e.phase) + dt * (e.type === 'boss' ? 2.7 : 4.2) * Math.hypot(e.vx, e.vy)) % TAU;
       e.attackCd = (e.attackCd ?? 1) - dt;
       e.specialCd = (e.specialCd ?? 4) - dt;
       e.shootCd = (e.shootCd ?? 1) - dt;
@@ -1160,226 +1237,192 @@
       e.y = clamp(e.y + vy * dt, -LIMIT, LIMIT);
       if (currentRoom) clampToCurrentRoom(e, e.r + 0.18);
 
-      if (e.type !== 'bomber' && e.type !== 'sporeling' && e.spawn <= 0 && d < e.r + player.r + 0.08 && player.invuln <= 0) {
+      if (e.type !== 'bomber' && e.type !== 'sporeling' && !(e.type === 'boss' && e.bossMove?.stage === 'attack') && e.spawn <= 0 && d < e.r + player.r + 0.08 && player.invuln <= 0) {
         hurtPlayer(e.damage, nx, ny);
       }
     }
   }
 
-  function updateBoss(e, dt, nx, ny, d, speed) {
+  const bossMoves = {
+    warden: [
+      ['charge', '破阵冲锋', 0.7], ['cross', '交叉斩', 0.76], ['fan', '扇刃三连', 0.52], ['double', '折返突袭', 0.6]
+    ],
+    broodmother: [
+      ['leap', '扑落', 0.66], ['hatch', '孢囊孵化', 0.82], ['mines', '孢云蔓延', 0.72], ['doubleLeap', '连环捕猎', 0.61]
+    ],
+    colossus: [
+      ['cross', '冰脊裂地', 0.98], ['ring', '霜环震荡', 0.9], ['wall', '冰墙横扫', 0.78], ['crossSweep', '碎冰交错', 0.76]
+    ],
+    herald: [
+      ['blink', '折镜闪袭', 0.64], ['fan', '棱镜齐射', 0.58], ['crossSweep', '裂隙交错', 0.72], ['blinkTwice', '折光追影', 0.58]
+    ],
+    forge: [
+      ['mines', '熔炉喷口', 0.86], ['wall', '熔铁幕墙', 0.76], ['charge', '锻锤推击', 0.82], ['eruption', '连续熔爆', 0.74]
+    ],
+    eye: [
+      ['beam', '凝视光束', 0.95], ['ring', '裂隙脉冲', 0.72], ['fan', '裂光扫射', 0.58], ['sweep', '三向凝视', 0.72]
+    ]
+  };
+
+  function lineWarning(from, to, width, delay, color, damage = 0) {
+    hazards.push({ type: 'line', x: from.x, y: from.y, to, r: width, color,
+      remaining: delay, max: delay, damage });
+  }
+
+  function inArena(point, margin = 0.6) {
+    const result = { x: point.x, y: point.y };
+    clampToCurrentRoom(result, margin);
+    return result;
+  }
+
+  function startBossMove(e, kind, name, duration) {
+    const from = { x: e.x, y: e.y };
+    let target = inArena(player, e.r + 0.35);
+    const angle = Math.atan2(target.y - from.y, target.x - from.x);
+    const nx = Math.cos(angle), ny = Math.sin(angle);
+    const color = currentBoss().color;
+    const hit = e.damage * 0.72;
+    const move = { kind, name, duration, remaining: duration, from, target, angle, stage: 'windup', count: 0 };
+    e.bossMove = move;
+
+    if (kind === 'charge' || kind === 'double') {
+      const d = Math.hypot(target.x - from.x, target.y - from.y) + 1.9;
+      move.target = inArena({ x: from.x + nx * d, y: from.y + ny * d }, e.r + 0.35);
+      lineWarning(from, move.target, 0.85, duration, color);
+    } else if (['leap', 'doubleLeap'].includes(kind)) {
+      scheduleStrike(target, 1.8, duration + 0.42, color, hit);
+    } else if (kind === 'blink' || kind === 'blinkTwice') {
+      target = inArena({ x: target.x + ny * 3.1, y: target.y - nx * 3.1 }, e.r + 0.35);
+      move.target = target;
+      scheduleStrike(target, 1.4, duration, color, hit);
+    } else if (kind === 'mines' || kind === 'hatch' || kind === 'eruption') {
+      const count = kind === 'hatch' ? 3 : kind === 'eruption' ? 8 : 5;
+      move.points = Array.from({ length: count }, (_, i) => {
+        const a = angle + i * TAU / count;
+        const r = kind === 'hatch' ? 3.7 : 1.25 + i % 3 * 1.25;
+        return inArena({ x: target.x + Math.cos(a) * r, y: target.y + Math.sin(a) * r });
+      });
+      move.points.forEach((point, i) => scheduleStrike(point, kind === 'hatch' ? 0.95 : 1.15, duration + i * 0.17, color, hit));
+    } else if (kind === 'cross' || kind === 'crossSweep' || kind === 'wall') {
+      const axis = Math.abs(nx) > Math.abs(ny) ? 'y' : 'x';
+      const axes = kind === 'wall' ? [axis] : kind === 'cross' ? ['x', 'y'] : ['x', 'y', 'x', 'y'];
+      axes.forEach((along, i) => {
+        const offset = kind === 'crossSweep' ? (i < 2 ? -1.45 : 1.45) : 0;
+        const center = { ...target, [along === 'x' ? 'y' : 'x']: target[along === 'x' ? 'y' : 'x'] + offset };
+        const a = inArena({ ...center, [along]: center[along] - 24 });
+        const b = inArena({ ...center, [along]: center[along] + 24 });
+        lineWarning(a, b, kind === 'wall' ? 0.87 : 0.62, duration + i * 0.25, color, hit);
+      });
+    } else if (kind === 'beam' || kind === 'sweep') {
+      const angles = kind === 'beam' ? [angle] : [angle - 0.48, angle, angle + 0.48];
+      angles.forEach((ray, i) => {
+        const dx = Math.cos(ray), dy = Math.sin(ray);
+        const room = currentRoom;
+        const xEdge = room.cx + Math.sign(dx) * (room.rx - 0.6);
+        const yEdge = room.cy + Math.sign(dy) * (room.ry - 0.6);
+        const xDistance = Math.abs(dx) < 0.001 ? Infinity : (xEdge - from.x) / dx;
+        const yDistance = Math.abs(dy) < 0.001 ? Infinity : (yEdge - from.y) / dy;
+        const reach = Math.max(0, Math.min(xDistance, yDistance));
+        lineWarning(from, { x: from.x + dx * reach, y: from.y + dy * reach }, 0.69, duration + i * 0.32, color, hit);
+      });
+    } else if (kind === 'ring') {
+      scheduleStrike(from, 2.4, duration, color, hit);
+    }
+  }
+
+  function updateBoss(e, dt, nx, ny, distance, speed) {
+    const color = currentBoss().color;
     if (!e.phase2 && e.hp < e.maxHp * 0.5) {
       e.phase2 = true;
-      const patterns = {
-        warden: { offsets: [[0, 0], [1.9, 0], [-1.9, 0], [0, 1.9], [0, -1.9]], r: 0.8, delay: 0.85 },
-        broodmother: { offsets: [[0, 0], [1.6, 1.6], [-1.6, -1.6]], r: 1.12, delay: 0.94 },
-        colossus: { offsets: [[-2.8, 0], [-1.4, 0], [0, 0], [1.4, 0], [2.8, 0]], r: 0.79, delay: 0.82 },
-        herald: { offsets: [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]], r: 1.28, delay: 0.85 },
-        forge: { offsets: [[0, 0], [0, 2.25], [0, -2.25]], r: 1.18, delay: 1.05 },
-        eye: { offsets: [[0, 0], [1.15, -1.15], [-1.15, 1.15]], r: 0.99, delay: 0.87 }
-      };
-      const pattern = patterns[e.bossKind];
-      pattern.offsets.forEach(([x, y], index) => {
-        const point = { x: player.x + x, y: player.y + y };
-        clampToCurrentRoom(point, 0.85);
-        const duration = pattern.delay + index * 0.13;
-        hazards.push({ ...point, type: 'strike', r: pattern.r, color: currentBoss().color,
-          remaining: duration, max: duration, damage: e.damage * 0.82 });
-      });
-      e.action = 'enrage';
-      e.actionTime = 1.1;
-      e.attackCd = 0.4;
-      e.specialCd = 1.2;
-      burst(e.x, e.y, currentBoss().color, 42, 220);
-      addMapEffect('ring', e.x, e.y, 0.8, 0.8, 3.4, currentBoss().color);
-      shake = Math.max(shake, 9);
-      toast(`${currentBoss().name}进入狂暴`);
+      e.bossMove = null;
+      hazards = [];
+      e.bossWait = 0.68;
+      e.combo = 3;
+      burst(e.x, e.y, color, 40, 225);
+      addMapEffect('ring', e.x, e.y, 0.72, 0.72, 3.2, color);
+      toast(`${currentBoss().name} · 第二阶段`);
     }
-    e.actionTime = Math.max(0, (e.actionTime || 0) - dt);
-    const rage = e.phase2 ? 1.28 : 1;
-    let vx = nx * speed * 0.62;
-    let vy = ny * speed * 0.62;
-    const bossColor = currentBoss().color;
+    e.vx = e.vy = 0;
+    const move = e.bossMove;
+    if (!move) {
+      e.bossWait = (e.bossWait ?? 0.75) - dt;
+      if (e.bossWait <= 0) {
+        const deck = bossMoves[e.bossKind];
+        const index = e.combo % (e.phase2 ? 4 : 3);
+        e.combo++;
+        startBossMove(e, ...deck[index]);
+        return;
+      }
+      const ranged = ['eye', 'herald', 'forge'].includes(e.bossKind);
+      const preferred = ranged ? 5 : 2.5;
+      const forward = distance > preferred ? 0.9 : ranged ? -0.35 : 0;
+      const side = Math.sin(worldTime * 2 + e.phase) * (ranged ? 1 : 0.4);
+      e.vx = (nx * forward - ny * side) * speed;
+      e.vy = (ny * forward + nx * side) * speed;
+      return;
+    }
 
-    if (e.bossKind === 'warden') {
-      if (e.attackCd <= 0 && e.windup <= 0) {
-        radialShot(e, e.phase2 ? 16 : 12, 138, e.damage * 0.62, bossColor, worldTime * 0.25);
-        e.attackCd = 2.05 / rage;
-        shake = Math.max(shake, 3);
+    move.remaining -= dt;
+    if (move.stage === 'recover') {
+      if (move.remaining <= 0) {
+        e.bossMove = null;
+        e.bossWait = e.phase2 ? 0.38 : 0.72;
       }
-      if (e.specialCd <= 0 && e.windup <= 0 && e.dashTime <= 0) {
-        e.combo = (e.combo + 1) % 3;
-        e.windup = e.combo === 0 ? 0.9 : 0.62;
-        e.dashX = nx;
-        e.dashY = ny;
-        e.action = e.combo === 0 ? 'chargeWindup' : 'castWindup';
-        e.specialCd = 5.2 / rage;
+      return;
+    }
+    if (move.stage === 'windup') {
+      if (move.remaining > 0) return;
+      move.stage = 'attack';
+      move.duration = ['charge', 'double'].includes(move.kind) ? 0.39 : 0.43;
+      move.remaining = move.duration;
+      burst(e.x, e.y, color, 13, 135);
+      shake = Math.max(shake, 4);
+      if (move.kind === 'blink' || move.kind === 'blinkTwice') {
+        e.x = move.target.x;
+        e.y = move.target.y;
+        e.teleportFlash = 0.18;
+        addMapEffect('ring', e.x, e.y, 0.42, 0.42, 1.75, color);
       }
-      if (e.windup > 0) {
-        e.windup -= dt;
-        vx = vy = 0;
-        if (e.windup <= 0) {
-          if (e.combo === 0) {
-            e.dashTime = 0.62;
-            e.action = 'charge';
-          } else if (e.combo === 1) {
-            const a = Math.atan2(ny, nx);
-            for (let i = -2; i <= 2; i++) enemyShot(e, a + i * 0.13, 240, e.damage * 0.7, bossColor);
-            e.action = 'cast';
-            e.actionTime = 0.35;
-          } else {
-            radialShot(e, e.phase2 ? 22 : 18, 175, e.damage * 0.7, bossColor, worldTime * 0.15);
-            addMapEffect('ring', e.x, e.y, 0.55, 0.55, 2.8, bossColor);
-            e.action = 'slam';
-            e.actionTime = 0.45;
-            shake = Math.max(shake, 7);
-          }
+      if (move.kind === 'hatch' && enemies.length < 9) {
+        move.points.forEach(({ x, y }, i) => spawns.push({ x, y, type: i === 0 ? 'sporeling' : 'spider', t: 0.62 + i * 0.21, max: 1.04 }));
+      }
+      if (move.kind === 'ring') {
+        const gap = e.phase2 ? 0.56 : 0.7;
+        for (let i = 1; i < 18; i++) {
+          const offset = i * TAU / 18;
+          if (offset < gap || offset > TAU - gap) continue;
+          enemyShot(e, move.angle + offset, 150, e.damage * 0.54, color);
         }
-      } else if (e.dashTime > 0) {
-        e.dashTime -= dt;
-        vx = e.dashX * speed * 4.8;
-        vy = e.dashY * speed * 4.8;
-        if (Math.random() < 0.65) particles.push({ x: e.x, y: e.y, z: 18, vx: 0, vy: 0, vz: 0, life: 0.28, max: 0.28, color: bossColor, size: 7 });
-      } else if (e.actionTime <= 0) e.action = null;
-    } else if (e.bossKind === 'broodmother') {
-      if (e.attackCd <= 0 && e.windup <= 0) {
-        radialShot(e, e.phase2 ? 16 : 13, 125, e.damage * 0.55, bossColor, worldTime * 0.55);
-        e.attackCd = 1.55 / rage;
       }
-      if (e.specialCd <= 0 && e.windup <= 0 && enemies.length < 40) {
-        e.windup = 0.72;
-        e.action = 'leapWindup';
-        e.specialCd = 5.2 / rage;
-      }
-      if (e.windup > 0) {
-        e.windup -= dt;
-        vx = vy = 0;
-        if (e.windup <= 0) {
-          burst(e.x, e.y, bossColor, 22, 150);
-          e.x = player.x - nx * 2.2;
-          e.y = player.y - ny * 2.2;
-          clampToCurrentRoom(e, e.r + 0.35);
-          burst(e.x, e.y, bossColor, 30, 180);
-          radialShot(e, 14, 155, e.damage * 0.62, bossColor, worldTime * 0.3);
-          hazards.push({ type: 'spore', x: e.x, y: e.y, r: 1.25, phase: rand(0, TAU) });
-          for (let i = 0; i < (e.phase2 ? 4 : 2); i++) spawnEnemy('spider', clamp(e.x + rand(-1.3, 1.3), -LIMIT + 0.5, LIMIT - 0.5), clamp(e.y + rand(-1.3, 1.3), -LIMIT + 0.5, LIMIT - 0.5));
-          e.action = 'leap';
-          e.actionTime = 0.5;
-          shake = Math.max(shake, 8);
+      return;
+    }
+    if (['charge', 'double', 'leap', 'doubleLeap'].includes(move.kind)) {
+      const t = clamp(1 - move.remaining / move.duration, 0, 1);
+      const progress = t * t * (3 - 2 * t);
+      const oldX = e.x, oldY = e.y;
+      e.x = lerp(move.from.x, move.target.x, progress);
+      e.y = lerp(move.from.y, move.target.y, progress);
+      if (move.kind === 'charge' || move.kind === 'double') {
+        if (!move.hit && player.invuln <= 0 && segmentDist2(oldX, oldY, e.x, e.y, player.x, player.y) < (e.r + player.r) ** 2) {
+          move.hit = true;
+          hurtPlayer(e.damage * 0.9, player.x - e.x, player.y - e.y);
         }
-      } else if (e.actionTime <= 0) e.action = null;
-    } else if (e.bossKind === 'colossus') {
-      if (e.attackCd <= 0 && e.windup <= 0) {
-        radialShot(e, e.phase2 ? 18 : 15, 112, e.damage * 0.58, bossColor, worldTime * 0.18);
-        e.attackCd = 2.25 / rage;
-      }
-      if (e.specialCd <= 0 && e.windup <= 0) {
-        e.windup = 0.95;
-        e.action = 'slamWindup';
-        e.specialCd = 5.6 / rage;
-      }
-      if (e.windup > 0) {
-        e.windup -= dt;
-        vx = vy = 0;
-        if (e.windup <= 0) {
-          radialShot(e, e.phase2 ? 28 : 22, 165, e.damage * 0.7, bossColor, worldTime * 0.1);
-          burst(e.x, e.y, bossColor, 42, 220);
-          addMapEffect('ring', e.x, e.y, 0.7, 0.7, 3.6, bossColor);
-          if (e.phase2) addMapEffect('ring', e.x, e.y, 0.95, 0.95, 4.6, '#d9f6ff');
-          e.action = 'slam';
-          e.actionTime = 0.65;
-          shake = Math.max(shake, 11);
-        }
-      } else if (e.actionTime <= 0) e.action = null;
-    } else if (e.bossKind === 'herald') {
-      if (e.attackCd <= 0 && e.windup <= 0) {
-        radialShot(e, e.phase2 ? 20 : 16, 148, e.damage * 0.5, bossColor, worldTime * 0.75);
-        e.attackCd = 1.25 / rage;
-      }
-      if (e.specialCd <= 0 && e.windup <= 0) {
-        e.windup = 0.48;
-        e.action = 'blinkWindup';
-        e.specialCd = 4.4 / rage;
-      }
-      if (e.windup > 0) {
-        e.windup -= dt;
-        vx = vy = 0;
-        if (e.windup <= 0) {
-          burst(e.x, e.y, bossColor, 28, 170);
-          const a = Math.atan2(player.y - e.y, player.x - e.x) + Math.PI;
-          e.x = player.x + Math.cos(a) * 4.2;
-          e.y = player.y + Math.sin(a) * 4.2;
-          clampToCurrentRoom(e, e.r + 0.35);
-          burst(e.x, e.y, bossColor, 28, 170);
-          radialShot(e, e.phase2 ? 24 : 18, 180, e.damage * 0.58, bossColor, worldTime * 0.2);
-          e.action = 'blink';
-          e.actionTime = 0.55;
-          shake = Math.max(shake, 6);
-        }
-      } else {
-        vx += -ny * Math.sin(worldTime * 2) * speed * 0.5;
-        vy += nx * Math.sin(worldTime * 2) * speed * 0.5;
-        if (e.actionTime <= 0) e.action = null;
-      }
-    } else if (e.bossKind === 'forge') {
-      if (e.attackCd <= 0 && e.windup <= 0) {
-        radialShot(e, e.phase2 ? 18 : 14, 150, e.damage * 0.6, bossColor, worldTime * 0.35);
-        const a = Math.atan2(ny, nx);
-        for (let i = -1; i <= 1; i++) enemyShot(e, a + i * 0.18, 230, e.damage * 0.7, '#ffd27a');
-        e.attackCd = 1.8 / rage;
-      }
-      if (e.specialCd <= 0 && e.windup <= 0) {
-        e.windup = 0.82;
-        e.action = 'forgeWindup';
-        e.specialCd = 5.4 / rage;
-      }
-      if (e.windup > 0) {
-        e.windup -= dt;
-        vx = vy = 0;
-        if (e.windup <= 0) {
-          for (let i = 0; i < (e.phase2 ? 8 : 6); i++) {
-            const a = i * TAU / (e.phase2 ? 8 : 6) + worldTime * 0.2;
-            const radius = 2.2 + (i % 2) * 1.3;
-            hazards.push({ type: 'vent', x: clamp(player.x + Math.cos(a) * radius, -LIMIT + 1, LIMIT - 1), y: clamp(player.y + Math.sin(a) * radius, -LIMIT + 1, LIMIT - 1), phase: 3.1 + i * 0.03, r: 0.85 });
-          }
-          radialShot(e, 20, 185, e.damage * 0.7, bossColor, worldTime * 0.15);
-          addMapEffect('ring', e.x, e.y, 0.7, 0.7, 3.8, bossColor);
-          e.action = 'forge';
-          e.actionTime = 0.6;
-          shake = Math.max(shake, 10);
-        }
-      } else if (e.actionTime <= 0) e.action = null;
-    } else if (e.bossKind === 'eye') {
-      if (e.attackCd <= 0 && e.windup <= 0) {
-        radialShot(e, e.phase2 ? 24 : 18, 160, e.damage * 0.52, bossColor, worldTime * 0.9);
-        e.attackCd = 1.15 / rage;
-      }
-      if (e.specialCd <= 0 && e.windup <= 0) {
-        e.windup = 0.62;
-        e.action = 'gazeWindup';
-        e.specialCd = 4.8 / rage;
-      }
-      if (e.windup > 0) {
-        e.windup -= dt;
-        vx = vy = 0;
-        if (e.windup <= 0) {
-          const base = Math.atan2(ny, nx);
-          for (let volley = 0; volley < 3; volley++) {
-            const offset = (volley - 1) * 0.22;
-            for (let i = -2; i <= 2; i++) enemyShot(e, base + offset + i * 0.09, 245 - volley * 18, e.damage * 0.62, bossColor);
-          }
-          hazards.push({ type: 'void', x: player.x + rand(-2, 2), y: player.y + rand(-2, 2), r: 1.4, phase: rand(0, TAU) });
-          e.action = 'gaze';
-          e.actionTime = 0.55;
-          shake = Math.max(shake, 7);
-        }
-      } else {
-        vx += -ny * Math.cos(worldTime * 1.6) * speed * 0.65;
-        vy += nx * Math.cos(worldTime * 1.6) * speed * 0.65;
-        if (e.actionTime <= 0) e.action = null;
+        if (Math.random() < 0.35) burst(e.x, e.y, color, 2, 55);
       }
     }
-    e.vx = vx;
-    e.vy = vy;
+    if (move.kind === 'fan' && move.count < 3 && move.remaining <= move.duration - move.count * 0.13) {
+      const aim = move.angle + (move.count - 1) * 0.22;
+      for (let i = -2; i <= 2; i++) enemyShot(e, aim + i * 0.17, i === 0 ? 228 : 182, e.damage * 0.58, color);
+      move.count++;
+    }
+    if (move.remaining > 0) return;
+    const followUp = { double: 'charge', doubleLeap: 'leap', blinkTwice: 'blink' }[move.kind];
+    if (followUp) {
+      startBossMove(e, followUp, move.name, 0.57);
+      return;
+    }
+    move.stage = 'recover';
+    move.duration = move.remaining = e.phase2 ? 0.53 : 0.78;
   }
 
   function radialShot(e, count, speed, damage, color, offset = 0) {
@@ -1457,6 +1500,7 @@
     const index = enemies.indexOf(e);
     if (index === -1) return;
     enemies.splice(index, 1);
+    fadingActors.push({ e, remaining: e.type === 'boss' ? 0.72 : 0.22, max: e.type === 'boss' ? 0.72 : 0.22 });
     player.kills++;
     const shards = e.type === 'boss' ? 60 : e.elite ? 18 : e.rank === 'empowered' ? 4 : e.type === 'brute' ? 4 : e.type === 'archer' ? 3 : 1;
     player.shards += shards;
@@ -1640,8 +1684,47 @@
     updateHUD();
   }
 
+  function roomLane(index, color, damage) {
+    const axis = index % 2 ? 'x' : 'y';
+    const start = inArena({ ...player, [axis]: player[axis] - 18 });
+    const end = inArena({ ...player, [axis]: player[axis] + 18 });
+    lineWarning(start, end, 0.66, 0.82, color, damage);
+  }
+
   function updateWave(dt) {
-    if (!currentRoom || currentRoom.type === 'boss') return;
+    if (!currentRoom || currentRoom.type === 'boss' || state !== 'playing') return;
+    const room = currentRoom;
+    const timer = room.timer;
+    if (timer) {
+      timer.remaining = Math.max(0, timer.remaining - dt);
+      if (timer.remaining === 0) {
+        for (const enemy of enemies) burst(enemy.x, enemy.y, timer.color, 10, 95);
+        enemies = [];
+        spawns = [];
+        spawnQueue = [];
+        clearCurrentRoom();
+        return;
+      }
+      timer.pulse -= dt;
+      if (timer.pulse <= 0) {
+        timer.pulse = timer.remaining > 6 ? 2.05 : 1.35;
+        timer.pulses++;
+        if (room.mode?.id === 'hold') roomLane(timer.pulses, timer.color, 13 + floor);
+        else scheduleStrike(player, 1.1, 0.78, timer.color, 13 + floor);
+        const point = edgePosition(room, timer.pulses % 4);
+        if (timer.pulses % 2 === 0 && enemies.length < 7) {
+          spawns.push({ ...point, type: timer.pulses % 4 === 0 ? 'cinder' : 'wraith', t: 0.6, max: 0.6 });
+        }
+      }
+      return;
+    }
+    if (room.mode?.id === 'crossfire' && wave > 0) {
+      room.pulse -= dt;
+      if (room.pulse <= 0 && enemies.length) {
+        room.pulse = 2.75;
+        roomLane(++room.pulses, '#eeb385', 10 + floor);
+      }
+    }
     if (spawnQueue.length || spawns.length || enemies.length) {
       waveDelay = 0.8;
       return;
@@ -1708,6 +1791,10 @@
   }
 
   function updateParticles(dt) {
+    for (let i = fadingActors.length - 1; i >= 0; i--) {
+      fadingActors[i].remaining -= dt;
+      if (fadingActors[i].remaining <= 0) fadingActors.splice(i, 1);
+    }
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= dt;
@@ -1768,15 +1855,26 @@
         drawables.push({ depth: room.cx + room.cy, draw: () => art.signal(ctx, room, layout.chapter, worldTime) });
       }
     }
-    const chest = layout.cache;
-    if (visible(chest)) drawables.push({ depth: chest.x + chest.y, draw: () => art.special(ctx, chest, layout.chapter, worldTime) });
-    const event = layout.event;
-    if (event && !event.used && visible(event)) {
-      drawables.push({ depth: event.x + event.y, draw: () => art.routeEvent(ctx, event, worldTime) });
+    for (const event of layout.caches) {
+      if (visible(event)) drawables.push({ depth: event.x + event.y, draw: () => art.special(ctx, event, layout.chapter, worldTime) });
+    }
+    for (const event of layout.eventsOnRoute) {
+      if (!event.used && visible(event)) drawables.push({ depth: event.x + event.y, draw: () => art.routeEvent(ctx, event, worldTime) });
     }
     for (const s of spawns) drawables.push({ depth: s.x + s.y, draw: () => drawSpawn(s) });
     for (const o of orbs) drawables.push({ depth: o.x + o.y, draw: () => drawOrb(o) });
-    for (const e of enemies) drawables.push({ depth: e.x + e.y, draw: () => drawEnemy(e) });
+    for (const { e, remaining, max } of fadingActors) {
+      if (visible(e)) drawables.push({ depth: e.x + e.y, draw: () => {
+        const p = project(e.x, e.y);
+        const fade = remaining / max;
+        ctx.save();
+        ctx.globalAlpha *= fade * fade;
+        window.VaultActors.enemy(ctx, e, p.x, p.y, e.type === 'boss' ? 1.9 : 1.42,
+          1 + (1 - fade) * 0.16, 0.2 + fade * 0.8, (1 - fade) * 0.16, worldTime, currentBoss().color);
+        ctx.restore();
+      } });
+    }
+    for (const e of enemies) if (visible(e)) drawables.push({ depth: e.x + e.y, draw: () => drawEnemy(e) });
     drawables.push({ depth: player.x + player.y + 0.01, draw: drawPlayer });
     if (exitPortal) drawables.push({ depth: exitPortal.x + exitPortal.y + 0.02, draw: () => art.exit(ctx, exitPortal, layout.chapter, worldTime) });
     drawables.sort((a, b) => a.depth - b.depth);
@@ -1839,19 +1937,21 @@
     const p = project(player.x, player.y);
     const direction = project(Math.cos(player.aim), Math.sin(player.aim));
     const weapon = equipped();
-    const step = player.moving ? Math.sin(player.stepPhase) : 0;
-    const bob = player.moving ? -Math.abs(step) * 1.8 : Math.sin(worldTime * 3) * 0.55;
+    const pace = player.posePace;
+    const step = Math.sin(player.stepPhase) * pace;
+    const bob = -Math.abs(step) * 2.4 + Math.sin(worldTime * 3) * 0.45 * (1 - pace);
     const pose = {
       angle: Math.atan2(direction.y, direction.x), time: worldTime, step,
-      dash: player.dashTime > 0 ? 1 : 0,
-      alpha: player.invuln > 0 && Math.floor(worldTime * 18) % 2 === 0 ? 0.63 : 1,
+      phase: player.stepPhase, pace, moveFace: player.face,
+      dash: clamp(player.dashTime * 6, 0, 1),
+      alpha: player.hitFlash > 0 ? 0.7 + Math.sin(worldTime * 32) * 0.25 : 1,
       recoil: player.recoil, flash: player.fireFlash > 0,
       weapon, weaponId: player.weapon, barrel: Math.hypot(direction.x, direction.y) * weapon.length
     };
     drawShadow(player.x, player.y, 0.42, -bob);
     for (const ghost of player.ghosts) {
       const g = project(ghost.x, ghost.y);
-      window.VaultActors.player(ctx, g.x, g.y, { ...pose, dash: 1, flash: false, alpha: ghost.life / ghost.max * 0.22 });
+      window.VaultActors.player(ctx, g.x, g.y, { ...pose, phase: ghost.phase, moveFace: ghost.face, dash: 1, flash: false, alpha: ghost.life / ghost.max * 0.22 });
     }
     window.VaultActors.player(ctx, p.x, p.y + bob, pose);
 
@@ -1883,7 +1983,11 @@
     const p = project(e.x, e.y);
     const spawnScale = e.spawn > 0 ? clamp(1 - e.spawn / (e.type === 'boss' ? 0.8 : 0.35), 0.1, 1) : 1;
     const floating = ['wraith', 'riftling', 'stalker', 'wisp', 'shaman', 'herald'].includes(e.type);
-    const bob = e.type === 'slime' ? Math.abs(Math.sin(worldTime * 7 + e.phase)) * -3 : floating ? Math.sin(worldTime * 5 + e.phase) * 3 : e.type === 'spider' ? Math.sin(worldTime * 18 + e.phase) * 0.8 : Math.sin(worldTime * 8 + e.phase) * 0.9;
+    let bob = e.type === 'slime' ? Math.abs(Math.sin(worldTime * 7 + e.phase)) * -3 : floating ? Math.sin(worldTime * 5 + e.phase) * 3 : e.type === 'spider' ? Math.sin(worldTime * 18 + e.phase) * 0.8 : Math.sin(worldTime * 8 + e.phase) * 0.9;
+    const move = e.bossMove;
+    if (move?.stage === 'attack' && ['leap', 'doubleLeap'].includes(move.kind)) {
+      bob -= Math.sin(Math.PI * clamp(1 - move.remaining / move.duration, 0, 1)) * 39;
+    }
     const scale = e.type === 'boss' ? (e.bossKind === 'broodmother' ? 2.5 : e.bossKind === 'colossus' ? 2.7 : 2.8) : e.type === 'brute' || e.type === 'charger' || e.type === 'iceguard' ? 2.4 : e.type === 'summoner' || e.type === 'shaman' ? 2.1 : e.type === 'sentry' ? 2.2 : 2;
 
     if (e.rank !== 'normal') {
@@ -1893,7 +1997,7 @@
       ctx.beginPath(); ctx.ellipse(p.x, p.y + 1, 25 + Math.sin(worldTime * 4) * 2, 12, 0, 0, TAU); ctx.stroke();
       ctx.restore();
     }
-    if (e.windup > 0 || e.explodeTimer > 0) {
+    if (e.type !== 'boss' && (e.windup > 0 || e.explodeTimer > 0)) {
       const radius = e.explodeTimer > 0 ? 2.2 : 1.1;
       ctx.save();
       ctx.strokeStyle = e.explodeTimer > 0 ? '#ff9b52' : '#ff6b6b';
@@ -1949,11 +2053,12 @@
       ctx.strokeStyle = `${bossColor}66`;
       ctx.lineWidth = e.phase2 ? 3 : 2;
       ctx.beginPath(); ctx.ellipse(p.x, p.y + 1, 36 + Math.sin(worldTime * 4) * 3, 17, 0, 0, TAU); ctx.stroke();
-      if (e.windup > 0) { stretchX = 1.1; stretchY = 0.88; }
-      if (e.dashTime > 0) { stretchX = 1.32; stretchY = 0.82; }
-      if (e.action === 'enrage') {
-        const pulse = 1 + Math.sin(worldTime * 22) * 0.08;
-        stretchX *= pulse; stretchY *= pulse;
+      if (move) {
+        const progress = clamp(1 - move.remaining / move.duration, 0, 1);
+        const weight = move.stage === 'windup' ? progress : Math.sin(progress * Math.PI);
+        stretchX *= 1 + 0.11 * weight;
+        stretchY *= move.stage === 'windup' ? 1 - 0.12 * weight : 1 + 0.09 * weight;
+        tilt += move.stage === 'recover' ? -0.1 * (1 - progress) : 0.07 * weight;
       }
     }
 
@@ -1991,26 +2096,40 @@
 
   function drawSpawn(s) {
     const p = project(s.x, s.y);
-    const t = 1 - s.t / s.max;
+    const progress = clamp(1 - s.t / s.max, 0, 1);
+    const pulse = Math.sin(progress * Math.PI) * 0.62;
+    const color = s.rank === 'elite' ? '#ffca85' : s.rank === 'empowered' ? '#9decdc' : currentBiome().accent;
     ctx.save();
-    ctx.globalAlpha = 0.45 + t * 0.45;
-    ctx.strokeStyle = currentBiome().accent;
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.ellipse(p.x, p.y, 24 * (1 - t * 0.5), 12 * (1 - t * 0.5), 0, 0, TAU); ctx.stroke();
-    ctx.fillStyle = currentBiome().accent;
-    ctx.globalAlpha = 0.08 + t * 0.18;
-    ctx.beginPath(); ctx.ellipse(p.x, p.y, 20, 10, 0, 0, TAU); ctx.fill();
+    ctx.translate(p.x, p.y);
+    ctx.scale(1, 0.52);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5 + progress;
+    ctx.globalAlpha = 0.46 + pulse * 0.7;
+    ctx.beginPath(); ctx.arc(0, 0, 22 - progress * 8, 0, TAU); ctx.stroke();
+    ctx.rotate(worldTime * 2.6);
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI * 0.5);
+      ctx.beginPath(); ctx.arc(0, 0, 25, 0.11, 0.66 + progress * 0.45); ctx.stroke();
+    }
     ctx.restore();
+    for (let i = 0; i < 4; i++) {
+      const angle = worldTime * 3.2 + i * TAU / 4;
+      const x = p.x + Math.cos(angle) * (20 - progress * 11);
+      const y = p.y + Math.sin(angle) * 9 - (i + 2) * progress * 5;
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, 2, 2);
+    }
   }
 
   function drawOrb(o) {
     const p = project(o.x, o.y);
     const bob = Math.sin(worldTime * 5 + o.phase) * 3;
     ctx.save();
-    ctx.translate(Math.round(p.x), Math.round(p.y - 7 + bob));
-    ctx.fillStyle = 'rgba(85,214,194,.12)'; ctx.fillRect(-7, -7, 14, 14);
-    ctx.fillStyle = '#55d6c2'; ctx.fillRect(-3, -4, 6, 8);
-    ctx.fillStyle = '#c9fff5'; ctx.fillRect(-1, -3, 2, 4);
+    ctx.translate(p.x, p.y - 7 + bob);
+    ctx.scale(0.4 + Math.abs(Math.cos(worldTime * 4 + o.phase)) * 0.6, 1);
+    poly([[0, -9], [8, 0], [0, 9], [-8, 0]], '#55d6c224');
+    poly([[0, -6], [4, -1], [0, 6], [-4, -1]], '#55d6c2');
+    poly([[0, -5], [1.5, -2], [0, 3], [-2, -1]], '#ccfff0');
     ctx.restore();
   }
 
@@ -2018,21 +2137,24 @@
     for (const b of bullets) {
       const p = project(b.x, b.y);
       const a = Math.atan2((b.vy + b.vx) * TY, (b.vx - b.vy) * TX);
+      const color = b.crit ? '#ffd27a' : b.color;
       ctx.save();
-      ctx.translate(Math.round(p.x), Math.round(p.y - 18));
+      ctx.translate(p.x, p.y - 25);
       ctx.rotate(a);
-      ctx.fillStyle = b.crit ? '#ffd27a55' : `${b.color}44`;
-      ctx.fillRect(-15, -4, 25, 8);
-      ctx.fillStyle = b.crit ? '#ffd27a' : b.color;
-      ctx.fillRect(-5, -2, 11, 4);
-      ctx.fillStyle = '#fff1b0'; ctx.fillRect(1, -1, 5, 2);
+      poly([[-26, 0], [-4, -3.7], [6, 0], [-4, 3.7]], color + '67');
+      poly([[-9, 0], [1, -2.4], [6, 0], [1, 2.4]], color);
+      poly([[-2, 0], [3.8, -1], [6, 0], [3.8, 1]], '#ffffd7');
       ctx.restore();
     }
     for (const b of enemyBullets) {
       const p = project(b.x, b.y);
-      ctx.fillStyle = `${b.color || '#d65a94'}22`; ctx.fillRect(Math.round(p.x - 7), Math.round(p.y - 25), 14, 14);
-      ctx.fillStyle = b.color || '#d65a94'; ctx.fillRect(Math.round(p.x - 4), Math.round(p.y - 22), 8, 8);
-      ctx.fillStyle = '#ffe7f3'; ctx.fillRect(Math.round(p.x - 2), Math.round(p.y - 20), 3, 3);
+      const tail = project(b.x - b.vx * 0.05, b.y - b.vy * 0.05);
+      ctx.beginPath(); ctx.moveTo(tail.x, tail.y - 16); ctx.lineTo(p.x, p.y - 16);
+      ctx.strokeStyle = b.color + '88'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.fillStyle = b.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y - 16, 3.8, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#ffe8c9';
+      ctx.beginPath(); ctx.arc(p.x + 0.5, p.y - 17, 1.6, 0, TAU); ctx.fill();
     }
   }
 
@@ -2120,7 +2242,7 @@
     ctx.fillStyle = data.color; ctx.fillRect(x, y, width * clamp(boss.hp / boss.maxHp, 0, 1), 8);
     ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(x, y, width * clamp(boss.hp / boss.maxHp, 0, 1), 2);
     ctx.fillStyle = '#f1dbe4'; ctx.font = 'bold 9px "Courier New", monospace'; ctx.textAlign = 'center';
-    ctx.fillText(`${data.name} · ${data.en}${boss.phase2 ? ' · 狂暴' : ''}`, W / 2, y - 9);
+    ctx.fillText(boss.bossMove ? `${data.name} · ${boss.bossMove.name}` : `${data.name}${boss.phase2 ? ' · 第二阶段' : ''}`, W / 2, y - 9);
   }
 
   function loop(now) {
